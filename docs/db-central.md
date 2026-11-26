@@ -10,7 +10,7 @@ Access layer: `src/db/` plus the module DB helpers under `src/modules/permission
 
 ### 1.1 `agent_groups`
 
-Agent workspaces. Each maps 1:1 to a `groups/<folder>/` directory holding the composed `CLAUDE.md`, the per-group `CLAUDE.local.md` memory and the materialized `container.json`. Container config lives in `container_configs` (see §1.16 below); the `container.json` file is materialized at spawn time for the container runner to read. The first agent group (folder `main`) is created by `src/bootstrap.ts` on first start.
+Agent workspaces. Each maps 1:1 to a `groups/<folder>/` directory holding the composed `CLAUDE.md`, the per-group `CLAUDE.local.md` memory and the materialized `container.json`. Container config lives in `container_configs` (see §1.12 below); the `container.json` file is materialized at spawn time for the container runner to read. The first agent group (folder `main`) is created by `src/bootstrap.ts` on first start.
 
 ```sql
 CREATE TABLE agent_groups (
@@ -23,7 +23,7 @@ CREATE TABLE agent_groups (
 ```
 
 - **Readers:** `src/session-manager.ts`, `src/delivery.ts`, `src/router.ts`
-- **Writers:** `src/db/agent-groups.ts` (called from `src/bootstrap.ts`, the `create_agent` action in `src/modules/agent-to-agent/create-agent.ts`, and channel approval in `src/modules/permissions/channel-approval.ts`), `ncl groups`
+- **Writers:** `src/db/agent-groups.ts` (called from `src/bootstrap.ts`, the `create_agent` action in `src/modules/agent-to-agent/create-agent.ts`), `ncl groups`
 
 ### 1.2 `messaging_groups`
 
@@ -38,15 +38,13 @@ CREATE TABLE messaging_groups (
   is_group              INTEGER DEFAULT 0,
   unknown_sender_policy TEXT NOT NULL DEFAULT 'strict',
   created_at            TEXT NOT NULL,
-  denied_at             TEXT,               -- added by migration channel-registration
   UNIQUE(channel_type, platform_id)
 );
 ```
 
-- `unknown_sender_policy`: `strict` (drop), `request_approval` (ask admin), `public` (allow).
-- `denied_at`: set when an admin denies an unknown-channel registration; the router then drops messages from that chat without asking again.
+- `unknown_sender_policy`: `strict` (drop and record) or `public` (allow). Migration `drop-approvals` rewrote the removed `request_approval` value to `strict`. Chats the router auto-creates start as `strict`.
 - **Readers:** `src/router.ts`, `src/delivery.ts`, `src/session-manager.ts`
-- **Writers:** `src/db/messaging-groups.ts` (called from `src/bootstrap.ts`, router auto-create, `ensureUserDm()`), `ncl messaging-groups`
+- **Writers:** `src/db/messaging-groups.ts` (called from `src/bootstrap.ts`, router auto-create), `ncl messaging-groups`
 
 ### 1.3 `messaging_group_agents`
 
@@ -72,7 +70,7 @@ Column order and nullability reflect the migrations: 001 created the table, and 
 
 - `session_mode`: `shared` (one session per channel), `per-thread` (one per thread), `agent-shared` (one per agent group across all channels). A threaded adapter in a group chat forces per-thread sessions regardless (except `agent-shared`).
 - `priority`: wirings for a messaging group are read in `priority DESC` order.
-- **Side effect:** `createMessagingGroupAgent()` in `src/db/messaging-groups.ts` also inserts the matching `agent_destinations` row (see §1.10). The generic `ncl wirings create` inserts only the wiring row; add a destination with `ncl destinations add` if the agent must send to that chat when it is not the session's origin chat.
+- **Side effect:** `createMessagingGroupAgent()` in `src/db/messaging-groups.ts` also inserts the matching `agent_destinations` row (see §1.9). The generic `ncl wirings create` inserts only the wiring row; add a destination with `ncl destinations add` if the agent must send to that chat when it is not the session's origin chat.
 
 ### 1.4 `users`
 
@@ -128,23 +126,7 @@ CREATE TABLE agent_group_members (
 
 Access layer: `src/modules/permissions/db/agent-group-members.ts`, `ncl members`.
 
-### 1.7 `user_dms`
-
-Cache of DM channel discovery. Lets the host send a cold DM (approval card) without hitting the platform's `openConversation` API every time.
-
-```sql
-CREATE TABLE user_dms (
-  user_id            TEXT NOT NULL REFERENCES users(id),
-  channel_type       TEXT NOT NULL,
-  messaging_group_id TEXT NOT NULL REFERENCES messaging_groups(id),
-  resolved_at        TEXT NOT NULL,
-  PRIMARY KEY (user_id, channel_type)
-);
-```
-
-Populated lazily by `ensureUserDm()` in `src/modules/permissions/user-dm.ts`.
-
-### 1.8 `sessions`
+### 1.7 `sessions`
 
 Session registry. One row per (agent group, messaging group, thread) tuple subject to `session_mode`. Stores lifecycle metadata only — no messages.
 
@@ -167,7 +149,7 @@ CREATE INDEX idx_sessions_lookup     ON sessions(messaging_group_id, thread_id);
 - **Resolved by:** `resolveSession()` in `src/session-manager.ts`.
 - Creating a session also provisions the session folder and both session DBs via `initSessionFolder()` — see [db-session.md](db-session.md).
 
-### 1.9 `pending_questions`
+### 1.8 `pending_questions`
 
 When the agent's `ask_user_question` card is delivered, `src/delivery.ts` records it here (`createPendingQuestion()`). When the user clicks an option, `src/modules/interactive/index.ts` looks the row up by `questionId`, writes a `system` response message into the session's `inbound.db`, wakes the container and deletes the row.
 
@@ -185,7 +167,7 @@ CREATE TABLE pending_questions (
 );
 ```
 
-### 1.10 `agent_destinations`
+### 1.9 `agent_destinations`
 
 Permission ACL *and* name-resolution map for outbound sending. An agent asking to `send_message(to="dev-channel")` must have a row here with `local_name = 'dev-channel'`, or the send is rejected as `unknown destination`.
 
@@ -205,35 +187,7 @@ CREATE INDEX idx_agent_dest_target ON agent_destinations(target_type, target_id)
 
 Access layer: `src/modules/agent-to-agent/db/agent-destinations.ts`.
 
-### 1.11 `pending_approvals`
-
-Host-side record for an approval-requiring request raised through `requestApproval()` in `src/modules/approvals/primitive.ts`. The only caller today is `src/cli/dispatch.ts`, for approval-gated `ncl` commands issued from inside a container (`action = 'cli_command'`). `session_id` is set to the requesting session.
-
-```sql
-CREATE TABLE pending_approvals (
-  approval_id         TEXT PRIMARY KEY,
-  session_id          TEXT REFERENCES sessions(id),
-  request_id          TEXT NOT NULL,
-  action              TEXT NOT NULL,
-  payload             TEXT NOT NULL,
-  created_at          TEXT NOT NULL,
-  agent_group_id      TEXT REFERENCES agent_groups(id),
-  channel_type        TEXT,
-  platform_id         TEXT,
-  platform_message_id TEXT,
-  expires_at          TEXT,
-  status              TEXT NOT NULL DEFAULT 'pending',
-  title               TEXT NOT NULL DEFAULT '',
-  options_json        TEXT NOT NULL DEFAULT '[]'
-);
-CREATE INDEX idx_pending_approvals_action_status ON pending_approvals(action, status);
-```
-
-- Rows are deleted by `src/modules/approvals/response-handler.ts` once the admin answers; `status` is always written as `pending`.
-- `agent_group_id`, `channel_type`, `platform_id`, `platform_message_id` and `expires_at` exist in the schema but nothing sets them (always NULL), and no code updates `status` after insert.
-- Access layer: `src/db/sessions.ts`; read-only listing: `ncl approvals`.
-
-### 1.12 `unregistered_senders`
+### 1.10 `unregistered_senders`
 
 Audit trail: every time a message gets dropped (unknown sender, strict policy), we increment a counter here so admins can see who's been trying to knock.
 
@@ -256,7 +210,7 @@ CREATE INDEX idx_unregistered_senders_last_seen ON unregistered_senders(last_see
 
 Writer: `recordDroppedMessage()` in `src/db/dropped-messages.ts`, called from `src/router.ts` and `src/modules/permissions/index.ts`. On conflict, bumps `message_count` + `last_seen`. Read with `ncl dropped-messages list`.
 
-### 1.13 `schema_version`
+### 1.11 `schema_version`
 
 Migration ledger, written by the migration runner (§2).
 
@@ -269,50 +223,9 @@ CREATE TABLE schema_version (
 CREATE UNIQUE INDEX idx_schema_version_name ON schema_version(name);
 ```
 
-### 1.14 `pending_sender_approvals`
+### 1.12 `container_configs`
 
-In-flight state for the unknown-sender approval flow (`unknown_sender_policy = 'request_approval'`). One row per (chat, unknown sender) while the admin card is pending; the UNIQUE constraint dedups repeat messages from the same sender. Cleared on approve / deny.
-
-```sql
-CREATE TABLE pending_sender_approvals (
-  id                 TEXT PRIMARY KEY,
-  messaging_group_id TEXT NOT NULL REFERENCES messaging_groups(id),
-  agent_group_id     TEXT NOT NULL REFERENCES agent_groups(id),
-  sender_identity    TEXT NOT NULL,   -- namespaced user id (channel_type:handle)
-  sender_name        TEXT,
-  original_message   TEXT NOT NULL,   -- JSON serialized InboundEvent
-  approver_user_id   TEXT NOT NULL,
-  created_at         TEXT NOT NULL,
-  title              TEXT NOT NULL DEFAULT '',
-  options_json       TEXT NOT NULL DEFAULT '[]',
-  UNIQUE(messaging_group_id, sender_identity)
-);
-CREATE INDEX idx_pending_sender_approvals_mg ON pending_sender_approvals(messaging_group_id);
-```
-
-Access layer: `src/modules/permissions/db/pending-sender-approvals.ts`; flow: `src/modules/permissions/sender-approval.ts`, `src/modules/permissions/index.ts`.
-
-### 1.15 `pending_channel_approvals`
-
-In-flight state for the unknown-channel registration flow: a chat that is not wired to any agent group mentions or DMs the bot, and the owner is asked whether to wire it. The primary key on `messaging_group_id` dedups repeat mentions while the card is pending. Approve creates the wiring and replays the event; deny sets `messaging_groups.denied_at`.
-
-```sql
-CREATE TABLE pending_channel_approvals (
-  messaging_group_id TEXT PRIMARY KEY REFERENCES messaging_groups(id),
-  agent_group_id     TEXT NOT NULL REFERENCES agent_groups(id),
-  original_message   TEXT NOT NULL,   -- JSON serialized InboundEvent
-  approver_user_id   TEXT NOT NULL,
-  created_at         TEXT NOT NULL,
-  title              TEXT NOT NULL DEFAULT '',
-  options_json       TEXT NOT NULL DEFAULT '[]'
-);
-```
-
-Access layer: `src/modules/permissions/db/pending-channel-approvals.ts`; flow: `src/modules/permissions/channel-approval.ts`, `src/modules/permissions/index.ts`.
-
-### 1.16 `container_configs`
-
-Per-agent-group container runtime config. Source of truth for provider, model, packages, MCP servers, mounts, CLI scope, etc. Materialized to `groups/<folder>/container.json` at spawn time by `materializeContainerJson()` in `src/container-config.ts`.
+Per-agent-group container runtime config. Source of truth for provider, model, packages, MCP servers, mounts, etc. Materialized to `groups/<folder>/container.json` at spawn time by `materializeContainerJson()` in `src/container-config.ts`.
 
 ```sql
 CREATE TABLE container_configs (
@@ -328,12 +241,11 @@ CREATE TABLE container_configs (
   packages_apt           TEXT NOT NULL DEFAULT '[]',
   packages_npm           TEXT NOT NULL DEFAULT '[]',
   additional_mounts      TEXT NOT NULL DEFAULT '[]',
-  cli_scope              TEXT NOT NULL DEFAULT 'group',   -- disabled | group | global
   updated_at             TEXT NOT NULL
 );
 ```
 
-- **Readers:** `src/container-config.ts`, `src/container-runner.ts`, `src/cli/dispatch.ts` (scope enforcement), `src/claude-md-compose.ts`
+- **Readers:** `src/container-config.ts`, `src/container-runner.ts`, `src/claude-md-compose.ts`
 - **Writers:** `src/db/container-configs.ts` (called from `src/group-init.ts`, `src/container-runner.ts`, and `ncl groups config ...` in `src/cli/resources/groups.ts`)
 
 ---
@@ -346,25 +258,23 @@ Migrations live in `src/db/migrations/`, one file per migration, and are listed 
 2. Reads the set of already-applied migration `name`s.
 3. For each migration in the array whose `name` is not recorded, executes `up(db)` inside a transaction and appends a `schema_version` row. The stored `version` is assigned at insert time (`MAX(version) + 1`), so it is an applied-order number, not the migration's own `version` field.
 
-Applied state is keyed on `name`. Files prefixed `module-` hold the tables owned by a module (`src/modules/approvals/`, `src/modules/agent-to-agent/`); they live in the same directory and are registered in the same array.
+Applied state is keyed on `name`. Files prefixed `module-` hold the tables owned by a module (`src/modules/agent-to-agent/`); they live in the same directory and are registered in the same array.
 
 In array order:
 
 | Order | File | `name` | Introduces |
 |-------|------|--------|------------|
-| 1 | `001-initial.ts` | `initial-v2-schema` | Core tables: `agent_groups`, `messaging_groups`, `messaging_group_agents`, `users`, `user_roles`, `agent_group_members`, `user_dms`, `sessions`, `pending_questions` |
-| 2 | `module-approvals-pending-approvals.ts` | `pending-approvals` | `pending_approvals` |
-| 3 | `module-agent-to-agent-destinations.ts` | `agent-destinations` | `agent_destinations` + backfill from existing `messaging_group_agents` wirings |
-| 4 | `module-approvals-title-options.ts` | `pending-approvals-title-options` | `ALTER TABLE pending_approvals` add `title`, `options_json` if missing (no-op on DBs that already have them) |
-| 5 | `008-dropped-messages.ts` | `dropped-messages` | `unregistered_senders` |
-| 6 | `009-drop-pending-credentials.ts` | `drop-pending-credentials` | Drops the `pending_credentials` table if present |
-| 7 | `010-engage-modes.ts` | `engage-modes` | Adds `engage_mode`, `engage_pattern`, `sender_scope`, `ignored_message_policy` to `messaging_group_agents`, backfills them, drops `trigger_rules` and `response_scope` |
-| 8 | `011-pending-sender-approvals.ts` | `pending-sender-approvals` | `pending_sender_approvals` |
-| 9 | `012-channel-registration.ts` | `channel-registration` | `messaging_groups.denied_at`, `pending_channel_approvals` |
-| 10 | `013-approval-render-metadata.ts` | `approval-render-metadata` | `title`, `options_json` on `pending_channel_approvals` and `pending_sender_approvals` |
-| 11 | `014-container-configs.ts` | `container-configs` | `container_configs` — per-agent-group container runtime config |
-| 12 | `015-cli-scope.ts` | `cli-scope` | `ALTER TABLE container_configs ADD COLUMN cli_scope` |
-| 13 | `016-drop-chat-sdk-state.ts` | `drop-chat-sdk-state` | Drops `chat_sdk_kv`, `chat_sdk_subscriptions`, `chat_sdk_locks`, `chat_sdk_lists` if present |
+| 1 | `001-initial.ts` | `initial-v2-schema` | Core tables: `agent_groups`, `messaging_groups`, `messaging_group_agents`, `users`, `user_roles`, `agent_group_members`, `user_dms` (dropped later by `drop-approvals`), `sessions`, `pending_questions` |
+| 2 | `module-agent-to-agent-destinations.ts` | `agent-destinations` | `agent_destinations` + backfill from existing `messaging_group_agents` wirings |
+| 3 | `008-dropped-messages.ts` | `dropped-messages` | `unregistered_senders` |
+| 4 | `009-drop-pending-credentials.ts` | `drop-pending-credentials` | Drops the `pending_credentials` table if present |
+| 5 | `010-engage-modes.ts` | `engage-modes` | Adds `engage_mode`, `engage_pattern`, `sender_scope`, `ignored_message_policy` to `messaging_group_agents`, backfills them, drops `trigger_rules` and `response_scope` |
+| 6 | `011-pending-sender-approvals.ts` | `pending-sender-approvals` | `pending_sender_approvals` (dropped later by `drop-approvals`; kept because later migrations depend on it on a fresh install) |
+| 7 | `012-channel-registration.ts` | `channel-registration` | `messaging_groups.denied_at`, `pending_channel_approvals` (both dropped later by `drop-approvals`) |
+| 8 | `013-approval-render-metadata.ts` | `approval-render-metadata` | `title`, `options_json` on `pending_channel_approvals` and `pending_sender_approvals` (dropped later by `drop-approvals`) |
+| 9 | `014-container-configs.ts` | `container-configs` | `container_configs` — per-agent-group container runtime config |
+| 10 | `016-drop-chat-sdk-state.ts` | `drop-chat-sdk-state` | Drops `chat_sdk_kv`, `chat_sdk_subscriptions`, `chat_sdk_locks`, `chat_sdk_lists` if present |
+| 11 | `017-drop-approvals.ts` | `drop-approvals` | Drops `pending_sender_approvals`, `pending_channel_approvals`, `pending_approvals` and `user_dms`; drops `container_configs.cli_scope` and `messaging_groups.denied_at`; rewrites `request_approval` to `strict` |
 
 To add a migration, create a file in `src/db/migrations/` exporting a `Migration` with a unique `name`, and append it to the `migrations` array in `index.ts`.
 

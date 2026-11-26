@@ -432,7 +432,7 @@ Each provider module calls `registerProvider(name, factory)` at top level (`prov
 - The MCP server is a separate Bun process spawned by the SDK from the `mcpServers` config
 - The MCP server binary is shared across providers — same tools, same DB access
 - Additional directories discovery (`/workspace/extra/*`)
-- In-container `ncl` (`cli/ncl.ts`) uses the session DBs as transport: it writes a `cli_request` system message and polls for the response
+- There is no `ncl` inside the container; the admin CLI runs only on the host
 - Logging via stderr (`[agent-runner] ...`, `[poll-loop] ...`, `[mcp-tools] ...`)
 
 ## Related Documents

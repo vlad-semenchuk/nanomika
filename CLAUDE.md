@@ -16,7 +16,6 @@ There is no installer and no service manager. The host runs in the foreground wi
 users (id "<channel>:<handle>", kind, display_name)
 user_roles (user_id, role, agent_group_id)       — owner | admin (global or scoped)
 agent_group_members (user_id, agent_group_id)    — unprivileged access gate
-user_dms (user_id, channel_type, messaging_group_id) — DM lookup cache
 
 agent_groups (workspace, memory, CLAUDE.md, personality, container config)
     ↕ many-to-many via messaging_group_agents (session_mode, engage_mode, sender_scope)
@@ -38,7 +37,7 @@ Exactly one writer per file, so there is no lock contention across the mount. He
 
 ## Central DB
 
-`data/v2.db` holds everything that isn't per-session: users, user_roles, agent_groups, messaging_groups, wiring, container_configs, pending_approvals, user_dms, schema_version. The migrations in `src/db/migrations/` define the schema; [docs/db-central.md](docs/db-central.md) describes every table.
+`data/v2.db` holds everything that isn't per-session: users, user_roles, agent_groups, messaging_groups, wiring, container_configs, pending_questions, unregistered_senders, schema_version. The migrations in `src/db/migrations/` define the schema; [docs/db-central.md](docs/db-central.md) describes every table.
 
 For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the `sqlite3` CLI, which may not be installed. Prefer `ncl` for changes.
 
@@ -49,7 +48,7 @@ For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the
 | `src/index.ts` | Entry point: startup checks, DB + migrations, first-start bootstrap, credential proxy, channel adapters, delivery polls, sweep, shutdown |
 | `src/bootstrap.ts` | First start: creates the first agent, the `cli:local` owner and their wiring |
 | `src/router.ts` | Inbound routing: messaging group → agent group → session → `inbound.db` → wake |
-| `src/delivery.ts` | Polls `outbound.db`, delivers via adapter, handles system actions (scheduling, approvals, agent creation) |
+| `src/delivery.ts` | Polls `outbound.db`, delivers via adapter, handles system actions (scheduling, agent creation) |
 | `src/host-sweep.ts` | 60s sweep: `processing_ack` sync, stale detection, due-message wake, recurrence |
 | `src/session-manager.ts` | Resolves sessions; opens `inbound.db` / `outbound.db`; manages heartbeat path |
 | `src/container-runner.ts` | Builds mounts and `docker run` arguments, spawns and kills per-session containers |
@@ -63,8 +62,7 @@ For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the
 | `src/channels/` | Channel adapters (`cli.ts`), the registry |
 | `src/cli/` | The `ncl` admin CLI: socket server, dispatcher, resources |
 | `src/db/` | DB layer and migrations |
-| `src/modules/permissions/` | Sender resolution, access gate, sender and channel approval flows, `user_dms` |
-| `src/modules/approvals/` | `pickApprover`, `pickApprovalDelivery`, `requestApproval`, approval response handling |
+| `src/modules/permissions/` | Sender resolution and the membership access gate |
 | `src/modules/agent-to-agent/` | Agent destinations, agent-to-agent routing, `create_agent` |
 | `src/modules/scheduling/` | Scheduled tasks and recurrence |
 | `src/modules/mount-security/` | Validates extra mounts against `~/.config/nanomika/mount-allowlist.json` |
@@ -84,7 +82,7 @@ Only the `claude` agent provider exists (`src/providers/`, `container/agent-runn
 
 ## Admin CLI (`ncl`)
 
-`ncl` queries and modifies the central DB. On the host it connects via Unix socket (`src/cli/socket-server.ts`, `data/ncl.sock`); inside containers it uses the session DB transport (`container/agent-runner/src/cli/ncl.ts`). From the repo, run it as `pnpm run ncl …` or `bin/ncl …`.
+`ncl` queries and modifies the central DB. On the host it connects via Unix socket (`src/cli/socket-server.ts`, `data/ncl.sock`). It runs only on the host: there is no `ncl` inside containers, and every write is applied directly. From the repo, run it as `pnpm run ncl …` or `bin/ncl …`.
 
 ```
 ncl <resource> <verb> [<id>] [--flags]
@@ -102,31 +100,21 @@ ncl help
 | members | list, add, remove | Unprivileged access gate for an agent group |
 | destinations | list, add, remove | Where an agent group can send messages |
 | sessions | list, get | Sessions (read-only) |
-| user-dms | list | DM lookup cache (read-only) |
 | dropped-messages | list | Messages that were not routed, with the reason (read-only) |
-| approvals | list, get | Pending approval requests (read-only) |
 
-Flags are the column names in kebab-case (`--agent-group-id`). Key files: `src/cli/dispatch.ts` (dispatcher + approval handler), `src/cli/crud.ts` (generic CRUD registration), `src/cli/resources/` (per-resource definitions).
+Flags are the column names in kebab-case (`--agent-group-id`). Key files: `src/cli/dispatch.ts` (dispatcher), `src/cli/crud.ts` (generic CRUD registration), `src/cli/resources/` (per-resource definitions).
 
 ## Container Config
 
 Per-agent-group container config (provider, model, effort, packages, MCP servers, mounts) lives in the `container_configs` table. It is written to `groups/<folder>/container.json` at spawn time so the runner can read it. Manage it with `ncl groups config get/update`.
 
-**`cli_scope`** controls what the agent can do with `ncl` from inside the container:
+Agents cannot change their own config; the owner does it from the host.
 
-| Value | Behavior |
-|-------|----------|
-| `disabled` | Agent never learns about ncl (instructions excluded from CLAUDE.md). Host dispatch rejects any `cli_request`. |
-| `group` (default) | Agent can access `groups`, `sessions`, `destinations`, `members` only, scoped to its own agent group. `--id` and group args are auto-filled. Cross-group access rejected. `cli_scope` changes blocked. |
-| `global` | Unrestricted. |
-
-Write operations requested by an agent raise an approval card to an owner or admin (`src/cli/dispatch.ts`). The same commands run from the host socket are applied directly.
-
-Key files: `src/db/container-configs.ts`, `src/container-config.ts`, `src/cli/dispatch.ts` (scope enforcement), `src/claude-md-compose.ts` (instructions exclusion).
+Key files: `src/db/container-configs.ts`, `src/container-config.ts`, `src/cli/resources/groups.ts`.
 
 ## Container Restart
 
-`ncl groups restart --id <group-id> [--rebuild] [--message <text>]`. Kills running containers; if `--message` is provided, writes an `on_wake` message and respawns via the `onExit` callback. Without `--message`, containers come back on the next user message. `--rebuild` first builds a per-group image with the group's extra packages. From inside a container, `--id` is auto-filled and only the calling session is restarted.
+`ncl groups restart --id <group-id> [--rebuild] [--message <text>]`. Kills running containers; if `--message` is provided, writes an `on_wake` message and respawns via the `onExit` callback. Without `--message`, containers come back on the next user message. `--rebuild` first builds a per-group image with the group's extra packages. It is host-only.
 
 The `on_wake` column on `messages_in` ensures wake messages are only picked up by a fresh container's first poll. This prevents a dying container (still in its SIGTERM grace period) from taking the message.
 

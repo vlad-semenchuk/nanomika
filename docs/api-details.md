@@ -35,7 +35,6 @@ interface ChannelAdapter {
   syncConversations?(): Promise<ConversationInfo[]>;
   resolveChannelName?(platformId: string): Promise<string | null>;
   subscribe?(platformId: string, threadId: string): Promise<void>;
-  openDM?(userHandle: string): Promise<string>;
 }
 
 // Inbound message from adapter to host
@@ -148,7 +147,7 @@ Inbound attachments carrying base64 `data` are saved by the host to the session'
 { "action": "cancel_task", "taskId": "msg-1712345678-ab12cd" }
 ```
 
-Registered system actions: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (`src/modules/scheduling/`), `create_agent` (`src/modules/agent-to-agent/`), and `cli_request` (`src/cli/delivery-action.ts`, used by the in-container `ncl`).
+Registered system actions: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (`src/modules/scheduling/`), and `create_agent` (`src/modules/agent-to-agent/`).
 
 ## Host Delivery Logic
 

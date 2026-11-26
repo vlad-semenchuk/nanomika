@@ -9,6 +9,14 @@ All notable changes to NanoMika are documented in this file.
 - The Chat SDK bridge, the Slack adapter, the shared webhook server (`WEBHOOK_PORT`), `SqliteStateAdapter` and the `slack-formatting` skill, together with the `chat` and `@chat-adapter/slack` packages. Channels implement `ChannelAdapter` directly.
 - The `chat_sdk_*` state tables. Migration `016-drop-chat-sdk-state` drops them if present.
 - The `chat-sdk` message kind. Cards and questions are now written as `chat` messages; their content `type` tells the channel how to render them.
+- The approval flows: sender approval, channel registration, the approvals module (`requestApproval`, `registerApprovalHandler`, `pickApprover`), the `pending_approvals`, `pending_sender_approvals` and `pending_channel_approvals` tables, `messaging_groups.denied_at` and `ncl approvals`.
+- `ncl` inside containers: the container transport, the `ncl` wrapper in the image, the `cli_request` delivery action and the `cli_scope` container config. `ncl` runs only on the host, every write applies directly, and agents can no longer change their own configuration.
+- `user_dms`, `ncl user-dms`, `ensureUserDm` and `ChannelAdapter.openDM`.
+- The `request_approval` unknown-sender policy. Migration `017-drop-approvals` maps existing rows to `strict` and drops the tables and columns above. Migrations `015-cli-scope`, `module-approvals-pending-approvals` and `module-approvals-title-options` are removed from the registry.
+
+### Changed
+
+- Unknown senders under `strict` and messages from unwired chats are dropped and recorded (`unknown_sender_strict`, `no_agent_wired`; see `ncl dropped-messages list`) instead of raising an approval card. Wire chats with `ncl wirings create` and admit senders with `ncl members add`.
 
 ## [3.0.0] - standalone core
 

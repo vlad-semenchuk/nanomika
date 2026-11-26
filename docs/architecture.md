@@ -85,8 +85,8 @@ The router reads these rules from the DB on every message, so changes made with 
 When a message arrives for a conversation with no `messaging_groups` row, the router decides whether to create one.
 
 - Plain messages in unknown conversations are ignored — no row, no DB writes.
-- If the bot was addressed (mention or DM), the router creates the messaging group with `unknown_sender_policy = 'request_approval'` and no wiring.
-- A mention in a messaging group with no wiring is recorded as a dropped message and handed to the channel-request gate (permissions module, `src/modules/permissions/channel-approval.ts`), which asks an owner to approve the channel. A denied channel (`denied_at` set) is dropped silently afterwards.
+- If the bot was addressed (mention or DM), the router creates the messaging group with `unknown_sender_policy = 'strict'` and no wiring.
+- A mention in a messaging group with no wiring is recorded as a dropped message with reason `no_agent_wired`. Nothing asks for approval: the owner wires the chat by hand with `ncl wirings create`. Plain chatter in unwired chats is silent.
 
 **Session creation for wired groups:**
 - `shared` mode: host finds the existing session for (agent group, messaging group) or creates one if it's the first message
@@ -255,7 +255,7 @@ Card example:
 { "type": "card", "card": { "title": "Review", "children": [...] }, "fallbackText": "..." }
 ```
 
-**`system`** — host action request. Host reads it, dispatches to the handler registered for `action` with `registerDeliveryAction()`, validates permissions, and executes. Registered actions: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (scheduling module), `create_agent` (agent-to-agent module), `cli_request` (`ncl` from inside the container, `src/cli/delivery-action.ts`).
+**`system`** — host action request. Host reads it, dispatches to the handler registered for `action` with `registerDeliveryAction()`, validates permissions, and executes. Registered actions: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (scheduling module), `create_agent` (agent-to-agent module).
 ```json
 { "action": "schedule_task", "taskId": "msg-123", "prompt": "Review open PRs", "processAfter": "2026-01-15T21:00:00.000Z", "recurrence": null }
 ```
@@ -275,11 +275,7 @@ All interactive operations flow through messages_in/out — the DBs are the only
 
 The agent-runner holds the tool call open (default timeout 300s) while waiting for the user's response in messages_in. The round-trip goes: agent → messages_out → host → platform → user clicks → platform → host → messages_in → agent-runner → agent.
 
-**Approvals:**
-
-Approvals are host-side. A caller invokes `requestApproval()` (`src/modules/approvals/primitive.ts`) with an action and payload; the module delivers an approval card to an approver and persists a `pending_approvals` row. When the approver clicks, the handler registered with `registerApprovalHandler()` applies the change and notifies the requesting agent. The agent doesn't see the approval step — today it is used for approval-gated `ncl` commands run from inside a container. Unknown-sender and new-channel approvals in the permissions module follow the same card pattern with their own tables (`pending_sender_approvals`, `pending_channel_approvals`).
-
-**Approval routing:** Privilege is a user-level concept. `user_roles` records `owner` (global only — on first start the `cli:local` user is granted owner) and `admin` (global or scoped to a specific `agent_group_id`). When an action requires approval, `pickApprover(agentGroupId)` returns candidates in order: scoped admins for that agent group → global admins → owners (deduplicated). `pickApprovalDelivery` then takes the first candidate reachable via `ensureUserDm` (with a same-channel-kind tie-break so a request from one channel prefers an approver on that channel). The approval card lands in the approver's DM messaging group, not the origin chat. Delivery is resolved through the adapter's `openDM` for channels that distinguish user ID from DM channel ID, or the user's handle directly otherwise, and the mapping is cached in `user_dms` for subsequent requests. See `src/modules/permissions/access.ts`, `src/modules/permissions/user-dm.ts`, `src/modules/approvals/primitive.ts`.
+**Privilege and access:** Privilege is a user-level concept. `user_roles` records `owner` (global only — on first start the `cli:local` user is granted owner) and `admin` (global or scoped to a specific `agent_group_id`). Unprivileged access is gated by `agent_group_members`. There are no approval flows: a message from a non-member under `unknown_sender_policy = 'strict'` is dropped and recorded in `unregistered_senders` with reason `unknown_sender_strict`, and the owner admits the sender with `ncl members add`. See `src/modules/permissions/access.ts`.
 
 **Editing a sent message:**
 
@@ -385,7 +381,7 @@ Plus any validated `additionalMounts` from the container config and mounts contr
 
 The central DB session row creation is the serialization point.
 
-**System actions:** The agent uses MCP tools (schedule task, create agent, `ncl` requests, etc.). The agent-runner handles these tool calls and writes a structured, deterministic messages_out row with `kind: 'system'`. This is not natural language — it's a programmatic, structured payload that the host processes deterministically. Host validates permissions, executes, and notifies the agent by writing to its messages_in.
+**System actions:** The agent uses MCP tools (schedule task, create agent, etc.). The agent-runner handles these tool calls and writes a structured, deterministic messages_out row with `kind: 'system'`. This is not natural language — it's a programmatic, structured payload that the host processes deterministically. Host validates permissions, executes, and notifies the agent by writing to its messages_in.
 
 **Container lifecycle:** No warm pool. Containers are spawned on demand (`wakeContainer`) and torn down from the outside by the host sweep when stuck or idle past the heartbeat ceiling.
 
@@ -455,7 +451,7 @@ NanoMika is customized by changing its code. The code is structured so that:
 
 4. **Don't over-split.** A simple change (e.g., adding a new message kind) shouldn't require edits across 5 files. Group related logic together.
 
-5. **Registration patterns over switch statements.** Channels (`registerChannelAdapter`), MCP tools (`registerTools`), providers (`registerProvider`), host modules, delivery actions (`registerDeliveryAction`) and approval handlers (`registerApprovalHandler`) use registration patterns. Adding one means adding a file and a registration call — not editing a central switch statement.
+5. **Registration patterns over switch statements.** Channels (`registerChannelAdapter`), MCP tools (`registerTools`), providers (`registerProvider`), host modules, and delivery actions (`registerDeliveryAction`) use registration patterns. Adding one means adding a file and a registration call — not editing a central switch statement.
 
 **Practical example:** Adding a new channel requires:
 - One new file (the channel adapter)
@@ -537,7 +533,7 @@ These are the building blocks. None require special abstractions — they fall o
 
 2. **Per-thread sessions from a shared agent group.** Multiple sessions share the same agent group (filesystem, skills, CLAUDE.md) but each gets its own session DBs.
 
-3. **Agent-initiated host actions.** The agent uses MCP tools (schedule task, create agent, `ncl` requests, etc.). The agent-runner handles the tool call and writes a structured `system` messages_out row. The host reads and executes with permission checks. The agent can request, but the host decides.
+3. **Agent-initiated host actions.** The agent uses MCP tools (schedule task, create agent, etc.). The agent-runner handles the tool call and writes a structured `system` messages_out row. The host reads and executes with permission checks. The agent can request, but the host decides.
 
 ## Central DB Schema
 
@@ -564,8 +560,7 @@ CREATE TABLE messaging_groups (
   platform_id            TEXT NOT NULL,     -- platform-specific ID
   name                   TEXT,
   is_group               INTEGER DEFAULT 0,
-  unknown_sender_policy  TEXT NOT NULL DEFAULT 'strict',  -- 'strict' | 'request_approval' | 'public'
-  denied_at              TEXT,              -- set when an owner denies channel registration
+  unknown_sender_policy  TEXT NOT NULL DEFAULT 'strict',  -- 'strict' | 'public'
   created_at             TEXT NOT NULL,
   UNIQUE(channel_type, platform_id)
 );
@@ -596,15 +591,6 @@ CREATE TABLE agent_group_members (
   added_by        TEXT REFERENCES users(id),
   added_at        TEXT NOT NULL,
   PRIMARY KEY (user_id, agent_group_id)
-);
-
--- DM resolution cache (so cold DMs aren't re-resolved every time)
-CREATE TABLE user_dms (
-  user_id            TEXT NOT NULL REFERENCES users(id),
-  channel_type       TEXT NOT NULL,
-  messaging_group_id TEXT NOT NULL REFERENCES messaging_groups(id),
-  resolved_at        TEXT NOT NULL,
-  PRIMARY KEY (user_id, channel_type)
 );
 
 -- Which agent groups handle which messaging groups, with what rules
@@ -655,7 +641,7 @@ CREATE TABLE pending_questions (
 );
 ```
 
-Other tables: `pending_approvals` (approvals module), `agent_destinations` (agent-to-agent module), `pending_sender_approvals` and `pending_channel_approvals` (permissions module), `unregistered_senders` (dropped-message audit), `schema_version`.
+Other tables: `agent_destinations` (agent-to-agent module), `unregistered_senders` (dropped-message audit), `schema_version`.
 
 ### Pending Question Flow
 
@@ -671,8 +657,6 @@ When the user answers (a button click in a channel that renders buttons, or `/an
 5. Agent-runner's waiting `ask_user_question` call picks up the row and returns the selection
 
 This avoids scanning session DBs. The central DB is the routing lookup — same pattern as message routing.
-
-Host-generated approval cards use the same `onAction` path but are claimed by the approvals module from `pending_approvals`.
 
 ### Container lifecycle states
 
@@ -741,8 +725,6 @@ See [agent-runner-details.md](agent-runner-details.md) for full MCP tool paramet
 ### Cards
 
 **Agent-initiated (outbound):** Tool-based. Agent calls `ask_user_question` (interactive card with options) or `send_card` (structured card). Agent-runner writes the card structure to messages_out. The adapter handles platform-specific rendering (numbered text options on the CLI, text fallback elsewhere).
-
-**Host-initiated (approval cards):** When an action requires approval, the host generates an approval card and sends it to the approver's DM. These are not agent-initiated — the agent doesn't know about the approval step.
 
 **Inbound (card responses):** Not a card — it's a messages_in row with `questionId` + `selectedOption` in the content. Agent-runner matches it to the pending `ask_user_question` tool call and returns the selection as the tool result.
 

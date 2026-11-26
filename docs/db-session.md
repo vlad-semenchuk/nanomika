@@ -75,7 +75,7 @@ Writer: `markDelivered()` / `markDeliveryFailed()` in `src/db/session-db.ts`. Ol
 
 ### 2.3 `destinations`
 
-Projection of the central `agent_destinations` table (see [db-central.md §1.10](db-central.md#110-agent_destinations)) for this session's agent. The container resolves `to="name"` against this table; if the row is absent, the send is rejected as `unknown destination`.
+Projection of the central `agent_destinations` table (see [db-central.md §1.9](db-central.md#19-agent_destinations)) for this session's agent. The container resolves `to="name"` against this table; if the row is absent, the send is rejected as `unknown destination`.
 
 ```sql
 CREATE TABLE destinations (

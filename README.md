@@ -58,24 +58,15 @@ pnpm run chat               # print what arrived while no chat was open
 
 To change how the agent behaves, edit `groups/main/CLAUDE.local.md`. It is loaded into every session of that agent.
 
-### Approvals and questions
+### Questions
 
-Some actions need the owner's approval, for example when an agent changes its own configuration with `ncl`. The request appears in your terminal with numbered options:
+When the agent asks you a question with a list of choices, it appears in your terminal with numbered options and the exact command to answer it:
 
 ```
-❓ CLI: groups-config-update
-Agent "Andy" wants to run:
-`ncl groups-config-update --max-messages-per-prompt 7 --agent-group-id ag-… --group ag-… --id ag-…`
-  1. Approve
-  2. Reject
-Answer with: pnpm run chat /answer appr-1763200000000-ab12cd <1-2>
+Answer with: pnpm run chat /answer <question-id> <1-2>
 ```
 
-```bash
-pnpm run chat /answer appr-1763200000000-ab12cd 1
-```
-
-Answer with the number or the option name. The same works for questions the agent asks you with a list of choices.
+Answer with the number or the option name.
 
 ## Admin CLI: `ncl`
 
@@ -94,7 +85,7 @@ To call it as plain `ncl` from any directory, link the launcher into your `PATH`
 ln -s "$(pwd)/bin/ncl" /usr/local/bin/ncl
 ```
 
-Every resource explains itself with `ncl <resource> help`. The resources are `groups`, `messaging-groups`, `wirings`, `users`, `roles`, `members`, `destinations`, `sessions`, `user-dms`, `dropped-messages` and `approvals`.
+Every resource explains itself with `ncl <resource> help`. The resources are `groups`, `messaging-groups`, `wirings`, `users`, `roles`, `members`, `destinations`, `sessions` and `dropped-messages`.
 
 ## How it works
 

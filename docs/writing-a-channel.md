@@ -227,7 +227,7 @@ The host calls `adapter.deliver(platformId, threadId, message)`. `message.conten
 | Content | Meaning |
 |---|---|
 | `{ text }` or `{ markdown }` | A normal message |
-| `{ type: 'ask_question', questionId, title, question, options }` | A question or approval request with choices |
+| `{ type: 'ask_question', questionId, title, question, options }` | A question with choices |
 | `{ type: 'card', card }` | A structured card |
 | `{ operation: 'edit', messageId, text }` | Replace an earlier message |
 | `{ operation: 'reaction', messageId, emoji }` | React to an earlier message |
@@ -243,7 +243,6 @@ To support questions, show the options and, when the user picks one, call `confi
 | Method | Use |
 |---|---|
 | `setTyping(platformId, threadId)` | Show a typing indicator while the agent works |
-| `openDM(userHandle)` | Return the chat id of a direct chat with a user. Needed when the host must contact an owner or admin on your channel for an approval. Leave it out when the user handle is already the chat id. |
 | `subscribe(platformId, threadId)` | Follow a thread after the first mention, for `mention-sticky` wirings |
 | `resolveChannelName(platformId)` | Return a readable name for a chat |
 
@@ -254,10 +253,9 @@ Each chat has an `unknown_sender_policy`:
 | Policy | A sender the agent does not know |
 |---|---|
 | `public` | is accepted |
-| `request_approval` | is held; the owner is asked to approve them. This is the policy of chats the host creates itself. |
-| `strict` | is dropped |
+| `strict` | is dropped and recorded as `unknown_sender_strict`. This is the policy of chats the host creates itself. |
 
-A sender is known when they are a member of the agent group or hold a role. The user must exist first: the host creates it when that sender's first message arrives, even one that is dropped. Otherwise create it with `pnpm run ncl users create --id http:alice`.
+A sender is known when they are a member of the agent group or hold a role. Add a member with `pnpm run ncl members add`. The user must exist first: the host creates it when that sender's first message arrives, even one that is dropped. Otherwise create it with `pnpm run ncl users create --id http:alice`.
 
 ```bash
 pnpm run ncl members add --user http:alice --group <ag-…>

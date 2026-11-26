@@ -17,8 +17,7 @@ flowchart TB
     Runner["Container Runner<br/>(src/container-runner.ts)<br/>docker run"]
     Delivery["Delivery Poller<br/>(src/delivery.ts)<br/>1s active / 60s sweep"]
     Sweep["Host Sweep<br/>(src/host-sweep.ts)<br/>heartbeat, retry, recurrence"]
-    Central[("Central DB<br/>data/v2.db<br/>agent_groups<br/>messaging_groups<br/>messaging_group_agents<br/>sessions<br/>pending_approvals")]
-    Approvals["Approvals module<br/>(src/modules/approvals/)<br/>requestApproval -> pending_approvals"]
+    Central[("Central DB<br/>data/v2.db<br/>agent_groups<br/>messaging_groups<br/>messaging_group_agents<br/>sessions")]
     Proxy["Credential Proxy<br/>(src/credential-proxy.ts, :3001)<br/>injects real key from .env"]
   end
 
@@ -58,8 +57,6 @@ flowchart TB
   Sweep --> OutDB
   Sweep --> Central
   Runner -.mounts.-> Folder
-  Delivery -.approval-gated ncl.-> Approvals
-  Approvals --> Central
   Provider -.API calls.-> Proxy
   Proxy --> Anthropic
 ```
@@ -129,7 +126,6 @@ erDiagram
   agent_groups ||--o{ sessions : runs
   messaging_groups ||--o{ sessions : context
   agent_groups ||--o{ agent_destinations : owns
-  sessions ||--o{ pending_approvals : requests
 
   agent_groups {
     string id
@@ -143,7 +139,7 @@ erDiagram
     string platform_id
     string name
     bool is_group
-    string unknown_sender_policy "strict | request_approval | public"
+    string unknown_sender_policy "strict | public"
   }
   users {
     string id PK "namespaced <channel>:<handle>"
@@ -158,11 +154,6 @@ erDiagram
   agent_group_members {
     string user_id FK
     string agent_group_id FK
-  }
-  user_dms {
-    string user_id FK
-    string channel_type
-    string messaging_group_id FK
   }
   messaging_group_agents {
     string messaging_group_id

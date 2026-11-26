@@ -7,9 +7,9 @@ NanoMika is built for one person running it on their own machine. This page says
 | Party | Trust | Why |
 |---|---|---|
 | The operator (the OS user who runs the host) | Full | Owns the machine, `.env`, the databases and the local sockets |
-| Owners and admins (`user_roles`) | High | Approve what agents and unknown senders may do |
-| Members of an agent group | Limited | May talk to that agent. Cannot approve anything. |
-| Unknown senders | None | Dropped or held for approval, depending on the chat's policy |
+| Owners and admins (`user_roles`) | High | Administer agents, wirings and members through `ncl` |
+| Members of an agent group | Limited | May talk to that agent. Cannot change anything. |
+| Unknown senders | None | Dropped under `strict`, accepted under `public` |
 | Agents (code in containers) | Sandboxed | Act on message content, which can carry prompt injection |
 
 ## 1. Container isolation
@@ -71,7 +71,7 @@ Channel tokens (for any channel you add) are also read from `.env` and are used 
 The host listens on two Unix sockets under `data/`, both with mode `0600`:
 
 - `data/cli.sock`: the terminal chat. Messages from it are the user `cli:local`, who is the owner on a fresh install.
-- `data/ncl.sock`: the admin CLI. Commands from it run without approval.
+- `data/ncl.sock`: the admin CLI. Commands from it are applied directly.
 
 Any process running as your OS user can connect to them and act as the owner. Other users on the machine cannot.
 
@@ -81,13 +81,12 @@ Each chat (messaging group) has a policy for senders the agent does not know:
 
 | `unknown_sender_policy` | Effect |
 |---|---|
-| `strict` | The message is dropped |
-| `request_approval` | The message is held and an owner or admin is asked to admit the sender |
+| `strict` | The message is dropped and recorded as `unknown_sender_strict`. Add the sender with `ncl members add`. |
 | `public` | Anyone in the chat is accepted |
 
 A sender is known when they are an owner, an admin (global or for that agent group) or a member of the agent group. A wiring can also require known senders in a `public` chat (`sender_scope: known`).
 
-A message from a chat that is not wired to any agent is never delivered to an agent. If it is a mention or direct message, an owner is asked whether to connect the chat.
+A message from a chat that is not wired to any agent is never delivered to an agent. The chat is recorded and the message is dropped with reason `no_agent_wired`; the owner wires it by hand with `ncl wirings create`.
 
 Every dropped message is recorded with a reason: `pnpm run ncl dropped-messages list`.
 
@@ -95,15 +94,7 @@ Slash commands are checked on the host before they reach a container (`src/comma
 
 ## 6. What an agent can change
 
-An agent can use `ncl` from inside its container, limited by the group's `cli_scope`:
-
-| `cli_scope` | Effect |
-|---|---|
-| `disabled` | No `ncl` access |
-| `group` (default) | Only `groups`, `sessions`, `destinations` and `members`, and only for its own agent group. It cannot change `cli_scope`. |
-| `global` | All resources |
-
-Read operations run directly. Operations that change something (configuration, packages, MCP servers, wirings, roles) are sent to an owner or admin as an approval request showing the exact command. Nothing changes until it is approved, and only an owner or admin can approve: a click from anyone else is ignored.
+An agent cannot use `ncl`: it exists only on the host, behind `data/ncl.sock`, so an agent cannot change its own configuration, packages, MCP servers, wirings or roles. The owner does that from the host.
 
 An agent can send messages only to its destinations, and can always reply to the chat a message came from.
 
