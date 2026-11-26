@@ -36,9 +36,6 @@ export {
   createPendingQuestion,
   getPendingQuestion,
   deletePendingQuestion,
-  createPendingApproval,
-  getPendingApproval,
-  deletePendingApproval,
 } from './sessions.js';
 export {
   getContainerConfig,

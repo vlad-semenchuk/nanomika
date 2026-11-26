@@ -448,7 +448,7 @@ describe('router', () => {
     });
     expect(getMessagingGroupByPlatform('slack', 'C-PLAIN')).toBeUndefined();
 
-    // Mention on unknown channel — SHOULD auto-create (next step: channel-registration flow).
+    // Mention on unknown channel — SHOULD auto-create (recorded as dropped, wired later via ncl).
     await routeInbound({
       channelType: 'slack',
       platformId: 'C-MENTIONED',

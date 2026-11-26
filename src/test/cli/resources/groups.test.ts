@@ -1,15 +1,14 @@
 /**
  * Regression test for #2525 — `ncl groups delete` must cascade dependent
  * rows in FK order so the final `DELETE FROM agent_groups` succeeds even
- * when the group has sessions, destinations, approvals, role grants, etc.
+ * when the group has sessions, destinations, role grants, etc.
  *
  * The bug pre-fix: the generic single-table DELETE handler ran a bare
  * `DELETE FROM agent_groups WHERE id = ?` which always failed with a
  * `SQLITE_CONSTRAINT_FOREIGNKEY` when anything pointed at the group.
  *
- * The approval handler in `dispatch.ts` re-enters `dispatch()` with
- * `caller: 'host'` after admin approval, so the test invokes dispatch
- * with the host caller — same code path a real approval would take.
+ * The test invokes `dispatch()` with the host caller, the same path
+ * the `ncl` socket server uses.
  */
 import fs from 'fs';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
@@ -62,7 +61,7 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
     if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
   });
 
-  it('deletes a group with sessions, destinations, approvals, members, roles, and wirings', async () => {
+  it('deletes a group with sessions, destinations, members, roles, and wirings', async () => {
     const GID = 'ag-victim';
     const SID = 'sess-victim-1';
     const MGID = 'mg-1';
@@ -106,21 +105,6 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
     ).run('q-1', SID, now());
 
     db.prepare(
-      `INSERT INTO pending_approvals (approval_id, session_id, request_id, action, payload, created_at, agent_group_id, status, title, options_json)
-       VALUES (?, ?, 'req-1', 'cli_command', '{}', ?, ?, 'pending', '', '[]')`,
-    ).run('pa-1', SID, now(), GID);
-
-    db.prepare(
-      `INSERT INTO pending_sender_approvals (id, messaging_group_id, agent_group_id, sender_identity, sender_name, original_message, approver_user_id, created_at)
-       VALUES ('psa-1', ?, ?, 'tg:99', 'them', '{}', ?, ?)`,
-    ).run(MGID, GID, UID, now());
-
-    db.prepare(
-      `INSERT INTO pending_channel_approvals (messaging_group_id, agent_group_id, original_message, approver_user_id, created_at)
-       VALUES (?, ?, '{}', ?, ?)`,
-    ).run(MGID, GID, UID, now());
-
-    db.prepare(
       `INSERT INTO messaging_group_agents (id, messaging_group_id, agent_group_id, engage_mode, sender_scope, ignored_message_policy, session_mode, priority, created_at)
        VALUES ('mga-1', ?, ?, 'mention', 'all', 'drop', 'shared', 0, ?)`,
     ).run(MGID, GID, now());
@@ -137,8 +121,8 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
     db.prepare(
       `INSERT INTO container_configs
          (agent_group_id, provider, model, effort, image_tag, assistant_name, max_messages_per_prompt,
-          skills, mcp_servers, packages_apt, packages_npm, additional_mounts, cli_scope, updated_at)
-       VALUES (?, NULL, NULL, NULL, NULL, NULL, NULL, '"all"', '{}', '[]', '[]', '[]', 'group', ?)`,
+          skills, mcp_servers, packages_apt, packages_npm, additional_mounts, updated_at)
+       VALUES (?, NULL, NULL, NULL, NULL, NULL, NULL, '"all"', '{}', '[]', '[]', '[]', ?)`,
     ).run(GID, now());
 
     const resp = await dispatch({ id: 'req-del', command: 'groups-delete', args: { id: GID } }, { caller: 'host' });
@@ -149,11 +133,8 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
     expect(data.removed).toMatchObject({
       sessions: 1,
       pending_questions: 1,
-      pending_approvals: 1,
       agent_destinations_owned: 1,
       agent_destinations_pointing: 0,
-      pending_sender_approvals: 1,
-      pending_channel_approvals: 1,
       messaging_group_agents: 1,
       agent_group_members: 1,
       user_roles: 1,
@@ -164,12 +145,7 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
     expect(count('SELECT COUNT(*) AS c FROM agent_groups WHERE id = ?', GID)).toBe(0);
     expect(count('SELECT COUNT(*) AS c FROM sessions WHERE agent_group_id = ?', GID)).toBe(0);
     expect(count('SELECT COUNT(*) AS c FROM pending_questions WHERE session_id = ?', SID)).toBe(0);
-    expect(
-      count('SELECT COUNT(*) AS c FROM pending_approvals WHERE agent_group_id = ? OR session_id = ?', GID, SID),
-    ).toBe(0);
     expect(count('SELECT COUNT(*) AS c FROM agent_destinations WHERE agent_group_id = ?', GID)).toBe(0);
-    expect(count('SELECT COUNT(*) AS c FROM pending_sender_approvals WHERE agent_group_id = ?', GID)).toBe(0);
-    expect(count('SELECT COUNT(*) AS c FROM pending_channel_approvals WHERE agent_group_id = ?', GID)).toBe(0);
     expect(count('SELECT COUNT(*) AS c FROM messaging_group_agents WHERE agent_group_id = ?', GID)).toBe(0);
     expect(count('SELECT COUNT(*) AS c FROM agent_group_members WHERE agent_group_id = ?', GID)).toBe(0);
     expect(count('SELECT COUNT(*) AS c FROM user_roles WHERE agent_group_id = ?', GID)).toBe(0);

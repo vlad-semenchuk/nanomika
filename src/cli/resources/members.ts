@@ -8,7 +8,6 @@ registerResource({
   description:
     'Agent group member — grants an unprivileged user permission to interact with an agent group. Users with admin or owner roles on the group are implicitly members and do not need a separate membership row. Membership is checked by the router when sender_scope is "known".',
   idColumn: 'user_id',
-  scopeField: 'agent_group_id',
   columns: [
     {
       name: 'user_id',
@@ -30,7 +29,7 @@ registerResource({
   operations: { list: 'open' },
   customOperations: {
     add: {
-      access: 'approval',
+      access: 'open',
       description: 'Add a user as a member of an agent group. Use --user and --group.',
       handler: async (args) => {
         const userId = args.user as string;
@@ -48,7 +47,7 @@ registerResource({
       },
     },
     remove: {
-      access: 'approval',
+      access: 'open',
       description: 'Remove a user from an agent group. Use --user and --group.',
       handler: async (args) => {
         const userId = args.user as string;

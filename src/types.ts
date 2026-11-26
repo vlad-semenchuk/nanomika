@@ -24,11 +24,10 @@ export interface ContainerConfigRow {
   packages_apt: string; // JSON: string[]
   packages_npm: string; // JSON: string[]
   additional_mounts: string; // JSON: AdditionalMountConfig[]
-  cli_scope: string; // 'disabled' | 'group' | 'global'
   updated_at: string;
 }
 
-export type UnknownSenderPolicy = 'strict' | 'request_approval' | 'public';
+export type UnknownSenderPolicy = 'strict' | 'public';
 
 export interface MessagingGroup {
   id: string;
@@ -37,16 +36,6 @@ export interface MessagingGroup {
   name: string | null;
   is_group: number; // 0 | 1
   unknown_sender_policy: UnknownSenderPolicy;
-  /**
-   * When set, the owner explicitly denied registering this channel — the
-   * router drops silently and does not re-escalate. Cleared by any explicit
-   * wiring mutation (admin command). See migration 012.
-   *
-   * Optional on the TS type so pre-migration-012 callers that build
-   * MessagingGroup objects in code (fixtures, etc.) don't need to update;
-   * the column itself defaults to NULL in SQLite.
-   */
-  denied_at?: string | null;
   created_at: string;
 }
 
@@ -87,14 +76,6 @@ export interface AgentGroupMember {
   agent_group_id: string;
   added_by: string | null;
   added_at: string;
-}
-
-/** Cached DM channel for a user on a specific channel_type. */
-export interface UserDm {
-  user_id: string;
-  channel_type: string;
-  messaging_group_id: string;
-  resolved_at: string;
 }
 
 export type EngageMode = 'pattern' | 'mention' | 'mention-sticky';
@@ -143,25 +124,6 @@ export interface PendingQuestion {
   title: string;
   options: import('./channels/ask-question.js').NormalizedOption[];
   created_at: string;
-}
-
-// ── Pending approvals (central DB) ──
-
-export interface PendingApproval {
-  approval_id: string;
-  session_id: string | null;
-  request_id: string;
-  action: string;
-  payload: string; // JSON
-  created_at: string;
-  agent_group_id: string | null;
-  channel_type: string | null;
-  platform_id: string | null;
-  platform_message_id: string | null;
-  expires_at: string | null;
-  status: 'pending' | 'approved' | 'rejected' | 'expired';
-  title: string;
-  options_json: string;
 }
 
 // ── Agent destinations (central DB) ──

@@ -39,19 +39,12 @@ registerResource({
       name: 'unknown_sender_policy',
       type: 'string',
       description:
-        'What happens when an unrecognized sender posts. "strict" drops silently. "request_approval" sends an approval card to an admin. "public" allows anyone.',
-      enum: ['strict', 'request_approval', 'public'],
+        'What happens when an unrecognized sender posts. "strict" drops the message (recorded in dropped-messages). "public" allows anyone.',
+      enum: ['strict', 'public'],
       default: 'strict',
-      updatable: true,
-    },
-    {
-      name: 'denied_at',
-      type: 'string',
-      description:
-        'Set when the owner explicitly denies registering this channel. While set, the router drops all messages silently without re-escalating. Cleared by any explicit wiring mutation.',
       updatable: true,
     },
     { name: 'created_at', type: 'string', description: 'Auto-set.', generated: true },
   ],
-  operations: { list: 'open', get: 'open', create: 'approval', update: 'approval', delete: 'approval' },
+  operations: { list: 'open', get: 'open', create: 'open', update: 'open', delete: 'open' },
 });

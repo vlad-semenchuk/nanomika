@@ -108,41 +108,6 @@ export function setSenderScopeGate(fn: SenderScopeGateFn): void {
   senderScopeGate = fn;
 }
 
-/**
- * Message-interceptor hook. Runs at the very top of routeInbound, before
- * messaging-group resolution. When the interceptor returns true the message
- * is consumed and routing stops. Used by the permissions module to capture
- * free-text replies during multi-step approval flows (e.g. agent naming).
- */
-export type MessageInterceptorFn = (event: InboundEvent) => Promise<boolean>;
-
-let messageInterceptor: MessageInterceptorFn | null = null;
-
-export function setMessageInterceptor(fn: MessageInterceptorFn): void {
-  messageInterceptor = fn;
-}
-
-/**
- * Channel-registration hook. Runs when the router sees a mention/DM on a
- * messaging group that has no wirings AND hasn't been denied. The hook is
- * expected to escalate to an owner (card, etc.) and arrange for future
- * replay via routeInbound after approval. Fire-and-forget from the
- * router's perspective.
- *
- * Registered by the permissions module. Without the module the router
- * silently records the drop with reason='no_agent_wired' and moves on.
- */
-export type ChannelRequestGateFn = (mg: MessagingGroup, event: InboundEvent) => Promise<void>;
-
-let channelRequestGate: ChannelRequestGateFn | null = null;
-
-export function setChannelRequestGate(fn: ChannelRequestGateFn): void {
-  if (channelRequestGate) {
-    log.warn('Channel-request gate overwritten');
-  }
-  channelRequestGate = fn;
-}
-
 function safeParseContent(raw: string): { text?: string; sender?: string; senderId?: string } {
   try {
     return JSON.parse(raw);
@@ -156,10 +121,6 @@ function safeParseContent(raw: string): { text?: string; sender?: string; sender
  * Creates messaging group + session if they don't exist yet.
  */
 export async function routeInbound(event: InboundEvent): Promise<void> {
-  // Pre-route interceptor — lets modules consume messages before any routing
-  // (e.g. free-text replies during multi-step approval flows).
-  if (messageInterceptor && (await messageInterceptor(event))) return;
-
   // 0. Apply the adapter's thread policy. Non-threaded adapters (Telegram,
   //    WhatsApp, iMessage, email) collapse threads to the channel.
   const adapter = getChannelAdapter(event.channelType);
@@ -189,8 +150,7 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
       platform_id: event.platformId,
       name: null,
       is_group: event.message.isGroup ? 1 : 0,
-      unknown_sender_policy: 'request_approval',
-      denied_at: null,
+      unknown_sender_policy: 'strict',
       created_at: new Date().toISOString(),
     };
     createMessagingGroup(mg);
@@ -205,44 +165,24 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
     agentCount = found.agentCount;
   }
 
-  // 1b. No wirings — either silent drop (plain chatter / denied channel) or
-  //     escalate to owner for channel-registration approval.
+  // 1b. No wirings — plain chatter is ignored; a mention/DM is recorded as
+  //     dropped so the owner can see it and wire the chat with `ncl wirings`.
   if (agentCount === 0) {
     if (!isMention) return;
-    if (mg.denied_at) {
-      log.debug('Message dropped — channel was denied by owner', {
-        messagingGroupId: mg.id,
-        deniedAt: mg.denied_at,
-      });
-      return;
-    }
-
-    const parsed = safeParseContent(event.message.content);
     recordDroppedMessage({
       channel_type: event.channelType,
       platform_id: event.platformId,
       user_id: null,
-      sender_name: parsed.sender ?? null,
+      sender_name: safeParseContent(event.message.content).sender ?? null,
       reason: 'no_agent_wired',
       messaging_group_id: mg.id,
       agent_group_id: null,
     });
-
-    if (channelRequestGate) {
-      // Fire-and-forget escalation. The gate is expected to build a card,
-      // persist pending_channel_approvals, and replay the event via
-      // routeInbound after approval. Errors are logged internally — the
-      // user's message still stays dropped here either way.
-      void channelRequestGate(mg, event).catch((err) =>
-        log.error('Channel-request gate threw', { messagingGroupId: mg.id, err }),
-      );
-    } else {
-      log.warn('MESSAGE DROPPED — no agent groups wired and no channel-request gate registered', {
-        messagingGroupId: mg.id,
-        channelType: event.channelType,
-        platformId: event.platformId,
-      });
-    }
+    log.warn('MESSAGE DROPPED — no agent groups wired', {
+      messagingGroupId: mg.id,
+      channelType: event.channelType,
+      platformId: event.platformId,
+    });
     return;
   }
 
@@ -273,6 +213,8 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
   let engagedCount = 0;
   let accumulatedCount = 0;
   let subscribed = false;
+  // The access gate records its own drop reason; don't overwrite it below.
+  let accessRefused = false;
 
   for (const agent of agents) {
     const agentGroup = getAgentGroup(agent.agent_group_id);
@@ -281,6 +223,7 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
     const engages = evaluateEngage(agent, messageText, isMention, mg, event.threadId);
 
     const accessOk = engages && (!accessGate || accessGate(event, userId, mg, agent.agent_group_id).allowed);
+    if (engages && !accessOk) accessRefused = true;
     const scopeOk = engages && (!senderScopeGate || senderScopeGate(event, userId, mg, agent).allowed);
 
     if (engages && accessOk && scopeOk) {
@@ -328,7 +271,7 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
     }
   }
 
-  if (engagedCount + accumulatedCount === 0) {
+  if (engagedCount + accumulatedCount === 0 && !accessRefused) {
     recordDroppedMessage({
       channel_type: event.channelType,
       platform_id: event.platformId,

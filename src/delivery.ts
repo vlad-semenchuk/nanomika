@@ -9,13 +9,7 @@
  */
 import type Database from 'better-sqlite3';
 
-import {
-  createPendingQuestion,
-  getActiveSessions,
-  getAskQuestionRender,
-  getPendingQuestion,
-  getRunningSessions,
-} from './db/sessions.js';
+import { createPendingQuestion, getActiveSessions, getRunningSessions } from './db/sessions.js';
 import { getAgentGroup } from './db/agent-groups.js';
 import { getDb, hasTable } from './db/connection.js';
 import { getMessagingGroupByPlatform } from './db/messaging-groups.js';
@@ -72,43 +66,11 @@ let deliveryAdapter: ChannelDeliveryAdapter | null = null;
 let activePolling = false;
 let sweepPolling = false;
 
-/**
- * Callbacks fired when the delivery adapter is first set (and again if it's
- * replaced). Lets modules that need the adapter at boot (e.g. approvals)
- * hook in without core calling into the module directly.
- *
- * Not a general-purpose registry — narrow lifecycle hook only.
- */
-type AdapterReadyCallback = (adapter: ChannelDeliveryAdapter) => void | Promise<void>;
-const adapterReadyCallbacks: AdapterReadyCallback[] = [];
-
-/** Current delivery adapter or null if not yet set. Modules use this in live
- *  message-flow handlers where the adapter is guaranteed to be set. For
- *  boot-time setup (before the adapter is ready), use onDeliveryAdapterReady. */
-export function getDeliveryAdapter(): ChannelDeliveryAdapter | null {
-  return deliveryAdapter;
-}
-
-export function onDeliveryAdapterReady(cb: AdapterReadyCallback): void {
-  adapterReadyCallbacks.push(cb);
-  if (deliveryAdapter) {
-    // Already set — fire immediately so late registrations still run.
-    void Promise.resolve()
-      .then(() => cb(deliveryAdapter as ChannelDeliveryAdapter))
-      .catch((err) => log.error('onDeliveryAdapterReady callback threw', { err }));
-  }
-}
-
 export function setDeliveryAdapter(adapter: ChannelDeliveryAdapter): void {
   deliveryAdapter = adapter;
   // Forward to the typing module so it can fire setTyping on its own
   // interval. Direct call, not a registry — typing is a default module.
   setTypingAdapter(adapter);
-  for (const cb of adapterReadyCallbacks) {
-    void Promise.resolve()
-      .then(() => cb(adapter))
-      .catch((err) => log.error('onDeliveryAdapterReady callback threw', { err }));
-  }
 }
 
 /** Start the active container poll loop (~1s). */
@@ -328,13 +290,6 @@ async function deliverMessage(
   // Guarded: without the interactive module, `pending_questions` doesn't
   // exist and we skip persistence — the card still delivers to the user,
   // but the response path has nowhere to land and will log unclaimed.
-  // An agent's question must not reuse the id of a pending approval: its own
-  // options would replace the approval's and could turn any answer into "approve".
-  if (content.type === 'ask_question' && content.questionId && !getPendingQuestion(String(content.questionId))) {
-    if (getAskQuestionRender(String(content.questionId))) {
-      throw new Error(`ask_question id collides with a pending approval: ${String(content.questionId)}`);
-    }
-  }
 
   if (content.type === 'ask_question' && content.questionId && hasTable(getDb(), 'pending_questions')) {
     const title = content.title as string | undefined;
@@ -403,7 +358,7 @@ async function deliverMessage(
  * `registerDeliveryAction`. Core checks the registry first in
  * `handleSystemAction` and falls through to the inline switch when no
  * handler is registered. The switch will shrink as modules are extracted
- * (scheduling, approvals, agent-to-agent) and eventually only its default
+ * (scheduling, agent-to-agent) and eventually only its default
  * branch remains.
  *
  * Default when no handler registered and the switch doesn't match: log

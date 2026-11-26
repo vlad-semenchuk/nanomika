@@ -1,5 +1,5 @@
-import type { PendingApproval, PendingQuestion, Session } from '../types.js';
-import { getDb, hasTable } from './connection.js';
+import type { PendingQuestion, Session } from '../types.js';
+import { getDb } from './connection.js';
 
 // ── Sessions ──
 
@@ -136,84 +136,14 @@ export function deletePendingQuestion(questionId: string): void {
   getDb().prepare('DELETE FROM pending_questions WHERE question_id = ?').run(questionId);
 }
 
-// ── Pending Approvals ──
-
 /**
- * Insert a pending approval row. Idempotent for the same reason as
- * createPendingQuestion: delivery retries with the same approval_id must not
- * fail on UNIQUE before the send step gets a chance to succeed.
- */
-export function createPendingApproval(
-  pa: Partial<PendingApproval> &
-    Pick<
-      PendingApproval,
-      'approval_id' | 'request_id' | 'action' | 'payload' | 'created_at' | 'title' | 'options_json'
-    >,
-): boolean {
-  const result = getDb()
-    .prepare(
-      `INSERT OR IGNORE INTO pending_approvals
-         (approval_id, session_id, request_id, action, payload, created_at,
-          agent_group_id, channel_type, platform_id, platform_message_id, expires_at, status,
-          title, options_json)
-       VALUES
-         (@approval_id, @session_id, @request_id, @action, @payload, @created_at,
-          @agent_group_id, @channel_type, @platform_id, @platform_message_id, @expires_at, @status,
-          @title, @options_json)`,
-    )
-    .run({
-      session_id: null,
-      agent_group_id: null,
-      channel_type: null,
-      platform_id: null,
-      platform_message_id: null,
-      expires_at: null,
-      status: 'pending',
-      ...pa,
-    });
-  return result.changes > 0;
-}
-
-export function getPendingApproval(approvalId: string): PendingApproval | undefined {
-  return getDb().prepare('SELECT * FROM pending_approvals WHERE approval_id = ?').get(approvalId) as
-    | PendingApproval
-    | undefined;
-}
-
-export function deletePendingApproval(approvalId: string): void {
-  getDb().prepare('DELETE FROM pending_approvals WHERE approval_id = ?').run(approvalId);
-}
-
-/**
- * Resolve ask_question render metadata (title + normalized options) for any
- * card, regardless of whether it was persisted as a pending_question (generic
- * ask_user_question) or a pending_approval (approval-gated `ncl` command).
+ * Resolve ask_question render metadata (title + normalized options) for a
+ * card persisted as a pending_question.
  */
 export function getAskQuestionRender(
   id: string,
 ): { title: string; options: import('../channels/ask-question.js').NormalizedOption[] } | undefined {
   const q = getPendingQuestion(id);
   if (q) return { title: q.title, options: q.options };
-  const a = getDb().prepare('SELECT title, options_json FROM pending_approvals WHERE approval_id = ?').get(id) as
-    | { title: string; options_json: string }
-    | undefined;
-  if (a?.title) return { title: a.title, options: JSON.parse(a.options_json) };
-
-  // Channel-registration + unknown-sender approvals persist title/options_json
-  // the same way pending_approvals does — just SELECT and return.
-  if (hasTable(getDb(), 'pending_channel_approvals')) {
-    const c = getDb()
-      .prepare('SELECT title, options_json FROM pending_channel_approvals WHERE messaging_group_id = ?')
-      .get(id) as { title: string; options_json: string } | undefined;
-    if (c?.title) return { title: c.title, options: JSON.parse(c.options_json) };
-  }
-
-  if (hasTable(getDb(), 'pending_sender_approvals')) {
-    const s = getDb().prepare('SELECT title, options_json FROM pending_sender_approvals WHERE id = ?').get(id) as
-      | { title: string; options_json: string }
-      | undefined;
-    if (s?.title) return { title: s.title, options: JSON.parse(s.options_json) };
-  }
-
   return undefined;
 }

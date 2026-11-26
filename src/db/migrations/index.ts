@@ -10,10 +10,8 @@ import { migration011 } from './011-pending-sender-approvals.js';
 import { migration012 } from './012-channel-registration.js';
 import { migration013 } from './013-approval-render-metadata.js';
 import { migration014 } from './014-container-configs.js';
-import { migration015 } from './015-cli-scope.js';
 import { migration016 } from './016-drop-chat-sdk-state.js';
-import { moduleApprovalsPendingApprovals } from './module-approvals-pending-approvals.js';
-import { moduleApprovalsTitleOptions } from './module-approvals-title-options.js';
+import { migration017 } from './017-drop-approvals.js';
 
 export interface Migration {
   version: number;
@@ -23,9 +21,7 @@ export interface Migration {
 
 const migrations: Migration[] = [
   migration001,
-  moduleApprovalsPendingApprovals,
   moduleAgentToAgentDestinations,
-  moduleApprovalsTitleOptions,
   migration008,
   migration009,
   migration010,
@@ -33,8 +29,8 @@ const migrations: Migration[] = [
   migration012,
   migration013,
   migration014,
-  migration015,
   migration016,
+  migration017,
 ];
 
 export function runMigrations(db: Database.Database): void {

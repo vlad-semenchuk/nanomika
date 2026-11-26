@@ -5,9 +5,6 @@
  * (owner | admin) via `user_roles`, and is optionally "known" in specific
  * agent groups via `agent_group_members`. Admins are implicitly members of
  * the groups they administer.
- *
- * Approver-picking (`pickApprover`, `pickApprovalDelivery`) lives in the
- * approvals module — see `src/modules/approvals/primitive.ts`.
  */
 import { isMember } from './db/agent-group-members.js';
 import { isAdminOfAgentGroup, isGlobalAdmin, isOwner } from './db/user-roles.js';

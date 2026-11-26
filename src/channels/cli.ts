@@ -25,7 +25,7 @@
  * reactions print as new lines, and attached files are saved under
  * `data/cli-files/` with their path printed.
  *
- * Questions and approval requests (`ask_question` cards) are printed as text
+ * Questions (`ask_question` cards) are printed as text
  * with numbered options. Answer one with `/answer <questionId> <number|option>`;
  * the adapter turns that into an action from `cli:local` instead of routing
  * it to the agent.
@@ -42,7 +42,7 @@
  * active chat client.
  *
  * Messages delivered while no client is connected (a late reply, a scheduled
- * task's output, an approval card) are kept in a bounded in-memory backlog and
+ * task's output) are kept in a bounded in-memory backlog and
  * written, flagged `backlog: true`, to the next chat client that connects.
  * The backlog does not survive a host restart.
  */

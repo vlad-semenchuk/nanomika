@@ -1,23 +1,13 @@
 /**
- * Tests for the permissions module — canAccessAgentGroup, role helpers, and
- * ensureUserDm. Moved here from src/access.test.ts in PR #7 alongside the
- * approvals re-tier that deleted src/access.ts.
+ * Tests for the permissions module — canAccessAgentGroup and role helpers.
  */
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 
-import type { ChannelAdapter, OutboundMessage } from '../../../channels/adapter.js';
-import {
-  initChannelAdapters,
-  registerChannelAdapter,
-  teardownChannelAdapters,
-} from '../../../channels/channel-registry.js';
-import { closeDb, createAgentGroup, createMessagingGroup, initTestDb, runMigrations } from '../../../db/index.js';
+import { closeDb, createAgentGroup, initTestDb, runMigrations } from '../../../db/index.js';
 import { canAccessAgentGroup } from '../../../modules/permissions/access.js';
 import { addMember, isMember } from '../../../modules/permissions/db/agent-group-members.js';
 import { createUser } from '../../../modules/permissions/db/users.js';
 import { grantRole, hasAnyOwner, isOwner } from '../../../modules/permissions/db/user-roles.js';
-import { getUserDm } from '../../../modules/permissions/db/user-dms.js';
-import { ensureUserDm } from '../../../modules/permissions/user-dm.js';
 
 function now(): string {
   return new Date().toISOString();
@@ -28,48 +18,9 @@ beforeEach(() => {
   runMigrations(db);
 });
 
-afterEach(async () => {
-  await teardownChannelAdapters();
+afterEach(() => {
   closeDb();
 });
-
-async function mountMockAdapter(
-  channelType: string,
-  openDM?: (handle: string) => Promise<string>,
-): Promise<{ delivered: OutboundMessage[]; openDMCalls: string[] }> {
-  const delivered: OutboundMessage[] = [];
-  const openDMCalls: string[] = [];
-  const adapter: ChannelAdapter = {
-    name: channelType,
-    channelType,
-    supportsThreads: false,
-    async setup() {},
-    async teardown() {},
-    isConnected() {
-      return true;
-    },
-    async deliver(_platformId, _threadId, message) {
-      delivered.push(message);
-      return undefined;
-    },
-    async setTyping() {},
-  };
-  if (openDM) {
-    adapter.openDM = async (handle: string) => {
-      openDMCalls.push(handle);
-      return openDM(handle);
-    };
-  }
-  registerChannelAdapter(channelType, { factory: () => adapter });
-  await initChannelAdapters(() => ({
-    conversations: [],
-    onInbound: () => {},
-    onInboundEvent: () => {},
-    onMetadata: () => {},
-    onAction: () => {},
-  }));
-  return { delivered, openDMCalls };
-}
 
 function seedAgentGroup(id: string): void {
   createAgentGroup({
@@ -161,82 +112,5 @@ describe('role helpers', () => {
     grantRole({ user_id: 'u-1', role: 'owner', agent_group_id: null, granted_by: null, granted_at: now() });
     expect(hasAnyOwner()).toBe(true);
     expect(isOwner('u-1')).toBe(true);
-  });
-});
-
-describe('ensureUserDm', () => {
-  it('adapter without openDM: falls through to using the bare handle as platform_id', async () => {
-    await mountMockAdapter('nodm');
-    seedUser('nodm:123', 'nodm');
-
-    const mg = await ensureUserDm('nodm:123');
-    expect(mg).toBeDefined();
-    expect(mg!.channel_type).toBe('nodm');
-    expect(mg!.platform_id).toBe('123');
-    expect(mg!.is_group).toBe(0);
-
-    const cached = getUserDm('nodm:123', 'nodm');
-    expect(cached?.messaging_group_id).toBe(mg!.id);
-  });
-
-  it('Telegram-style: adapter.openDM returns prefixed platform_id', async () => {
-    const mock = await mountMockAdapter('telegram', async (handle) => `telegram:${handle}`);
-    seedUser('telegram:6037840640', 'telegram');
-
-    const mg = await ensureUserDm('telegram:6037840640');
-    expect(mg).toBeDefined();
-    expect(mg!.platform_id).toBe('telegram:6037840640');
-    expect(mock.openDMCalls).toEqual(['6037840640']);
-
-    const mg2 = await ensureUserDm('telegram:6037840640');
-    expect(mg2!.id).toBe(mg!.id);
-    expect(mock.openDMCalls).toEqual(['6037840640']);
-  });
-
-  it('resolution-required channels: calls adapter.openDM, uses its result, caches', async () => {
-    const mock = await mountMockAdapter('discord', async (handle) => `dm-channel-${handle}`);
-    seedUser('discord:user-1', 'discord');
-
-    const mg = await ensureUserDm('discord:user-1');
-    expect(mg).toBeDefined();
-    expect(mg!.platform_id).toBe('dm-channel-user-1');
-    expect(mock.openDMCalls).toEqual(['user-1']);
-
-    const mg2 = await ensureUserDm('discord:user-1');
-    expect(mg2!.id).toBe(mg!.id);
-    expect(mock.openDMCalls).toEqual(['user-1']);
-  });
-
-  it('returns null when the adapter is not registered', async () => {
-    seedUser('missing:42', 'missing');
-    expect(await ensureUserDm('missing:42')).toBeNull();
-  });
-
-  it('returns null when adapter.openDM throws', async () => {
-    await mountMockAdapter('slack', async () => {
-      throw new Error('openDM boom');
-    });
-    seedUser('slack:u1', 'slack');
-    expect(await ensureUserDm('slack:u1')).toBeNull();
-    expect(getUserDm('slack:u1', 'slack')).toBeUndefined();
-  });
-
-  it('reuses an existing messaging_group row if one already matches', async () => {
-    await mountMockAdapter('telegram');
-    seedUser('telegram:555', 'telegram');
-    const existing = {
-      id: 'mg-preexisting',
-      channel_type: 'telegram',
-      platform_id: '555',
-      name: 'Pre-existing',
-      is_group: 0 as const,
-      unknown_sender_policy: 'strict' as const,
-      created_at: now(),
-    };
-    createMessagingGroup(existing);
-
-    const mg = await ensureUserDm('telegram:555');
-    expect(mg?.id).toBe('mg-preexisting');
-    expect(getUserDm('telegram:555', 'telegram')?.messaging_group_id).toBe('mg-preexisting');
   });
 });

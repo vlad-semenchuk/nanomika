@@ -1,11 +1,6 @@
 /**
- * Wire format shared between the socket transport (host caller) and — when
- * it lands — the DB transport (container agent caller).
- *
- * Same JSON whether it goes over a socket as a line or sits in a
- * `frame_json TEXT` column on a session DB. Caller identity is NOT carried
- * in the frame — it's filled in by whichever server-side adapter received
- * the bytes (see CallerContext).
+ * Wire format of the socket transport (host caller). Caller identity is NOT
+ * carried in the frame — the server fills it in (see CallerContext).
  */
 
 export type RequestFrame = {
@@ -26,20 +21,13 @@ export type ErrorCode =
   | 'invalid-args'
   | 'permission-denied'
   | 'forbidden'
-  | 'approval-pending'
   | 'not-found'
   | 'handler-error'
   | 'transport-error';
 
 /**
  * Filled in by the transport adapter on the server side. Handlers read
- * caller identity from here, never from the frame.
+ * caller identity from here, never from the frame. Only the host socket
+ * exists.
  */
-export type CallerContext =
-  | { caller: 'host' }
-  | {
-      caller: 'agent';
-      sessionId: string;
-      agentGroupId: string;
-      messagingGroupId: string;
-    };
+export type CallerContext = { caller: 'host' };

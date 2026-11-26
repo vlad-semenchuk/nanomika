@@ -1,10 +1,8 @@
 import { assertValidPackage, type McpServerConfig } from '../../container-config.js';
-import { buildAgentGroupImage, killContainer, wakeContainer } from '../../container-runner.js';
+import { buildAgentGroupImage } from '../../container-runner.js';
 import { restartAgentGroupContainers } from '../../container-restart.js';
 import { getDb, hasTable } from '../../db/connection.js';
-import { getSession } from '../../db/sessions.js';
 import { assertValidGroupFolder } from '../../group-folder.js';
-import { writeSessionMessage } from '../../session-manager.js';
 import {
   getContainerConfig,
   updateContainerConfigScalars,
@@ -28,7 +26,6 @@ function presentConfig(row: ContainerConfigRow): Record<string, unknown> {
     packages_apt: JSON.parse(row.packages_apt),
     packages_npm: JSON.parse(row.packages_npm),
     additional_mounts: JSON.parse(row.additional_mounts),
-    cli_scope: row.cli_scope,
     updated_at: row.updated_at,
   };
 }
@@ -40,7 +37,6 @@ registerResource({
   description:
     'Agent group — a logical agent identity. Each group has its own workspace folder (CLAUDE.md, skills, container config), conversation history, and container image. Multiple messaging groups can be wired to one agent group.',
   idColumn: 'id',
-  scopeField: 'id',
   columns: [
     { name: 'id', type: 'string', description: 'UUID.', generated: true },
     {
@@ -63,12 +59,12 @@ registerResource({
   // `delete` is intentionally not in `operations` — the generic single-table
   // DELETE violates FK constraints (see #2525). The cascading handler is
   // provided as `customOperations.delete` below.
-  operations: { list: 'open', get: 'open', create: 'approval', update: 'approval' },
+  operations: { list: 'open', get: 'open', create: 'open', update: 'open' },
   customOperations: {
     delete: {
-      access: 'approval',
+      access: 'open',
       description:
-        'Delete an agent group and its dependent rows (sessions, destinations, approvals, role grants, ' +
+        'Delete an agent group and its dependent rows (sessions, destinations, role grants, ' +
         'memberships, channel wirings). FK-ordered cascade in a single transaction. ' +
         'Use --id <group-id>. Out of scope: killing running containers, on-disk cleanup of groups/<folder>/ and data/v2-sessions/<group-id>/.',
       handler: async (args) => {
@@ -82,7 +78,6 @@ registerResource({
         if (!exists) throw new Error(`group not found: ${id}`);
 
         const hasAgentDestinations = hasTable(db, 'agent_destinations');
-        const hasPendingApprovals = hasTable(db, 'pending_approvals');
 
         // FK-ordered cascade. Single sync transaction — better-sqlite3 rolls
         // back the whole thing if any statement throws (e.g. an FK constraint
@@ -93,11 +88,8 @@ registerResource({
           const counts = {
             sessions: 0,
             pending_questions: 0,
-            pending_approvals: 0,
             agent_destinations_owned: 0,
             agent_destinations_pointing: 0,
-            pending_sender_approvals: 0,
-            pending_channel_approvals: 0,
             messaging_group_agents: 0,
             agent_group_members: 0,
             user_roles: 0,
@@ -117,20 +109,7 @@ registerResource({
               'DELETE FROM pending_questions WHERE session_id IN (SELECT id FROM sessions WHERE agent_group_id = ?)',
             )
             .run(groupId).changes;
-          if (hasPendingApprovals) {
-            counts.pending_approvals = db
-              .prepare(
-                'DELETE FROM pending_approvals WHERE agent_group_id = ? OR session_id IN (SELECT id FROM sessions WHERE agent_group_id = ?)',
-              )
-              .run(groupId, groupId).changes;
-          }
           counts.sessions = db.prepare('DELETE FROM sessions WHERE agent_group_id = ?').run(groupId).changes;
-          counts.pending_sender_approvals = db
-            .prepare('DELETE FROM pending_sender_approvals WHERE agent_group_id = ?')
-            .run(groupId).changes;
-          counts.pending_channel_approvals = db
-            .prepare('DELETE FROM pending_channel_approvals WHERE agent_group_id = ?')
-            .run(groupId).changes;
           counts.messaging_group_agents = db
             .prepare('DELETE FROM messaging_group_agents WHERE agent_group_id = ?')
             .run(groupId).changes;
@@ -152,50 +131,20 @@ registerResource({
       },
     },
     restart: {
-      access: 'approval',
+      access: 'open',
       description:
         'Restart containers for a group. Use --id <group-id> [--rebuild] [--message <text>]. ' +
-        'From inside a container, --id is auto-filled and only the calling session is restarted. ' +
         '--rebuild rebuilds the container image first (required for package changes). ' +
         '--message sets an on-wake instruction for the fresh container to act on when it starts — ' +
         'use this when you need to continue after the restart (e.g. verify a new tool works, notify the user). ' +
         'Without --message, the container stops and only starts again on the next user message.',
-      handler: async (args, ctx) => {
-        const id = (args.id as string) || (ctx.caller === 'agent' ? ctx.agentGroupId : undefined);
+      handler: async (args) => {
+        const id = args.id as string;
         if (!id) throw new Error('--id is required');
         if (args.rebuild) {
           await buildAgentGroupImage(id);
         }
         const message = args.message as string | undefined;
-
-        // From an agent: scope to the calling session only
-        if (ctx.caller === 'agent') {
-          if (message) {
-            writeSessionMessage(id, ctx.sessionId, {
-              id: `restart-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-              kind: 'chat',
-              timestamp: new Date().toISOString(),
-              platformId: id,
-              channelType: 'agent',
-              threadId: null,
-              content: JSON.stringify({ text: message, sender: 'system', senderId: 'system' }),
-              onWake: 1,
-            });
-          }
-          killContainer(
-            ctx.sessionId,
-            'restarted via ncl',
-            message
-              ? () => {
-                  const s = getSession(ctx.sessionId);
-                  if (s) wakeContainer(s);
-                }
-              : undefined,
-          );
-          return { restarted: 1, rebuilt: !!args.rebuild };
-        }
-
-        // From the host: restart all running containers in the group
         const count = restartAgentGroupContainers(id, 'restarted via ncl', message);
         return { restarted: count, rebuilt: !!args.rebuild };
       },
@@ -212,10 +161,10 @@ registerResource({
       },
     },
     'config update': {
-      access: 'approval',
+      access: 'open',
       description:
         'Update container config scalar fields. Changes are saved but do NOT take effect until you run `ncl groups restart`. ' +
-        'Use --id <group-id> and any of: --provider, --model, --effort, --image-tag, --assistant-name, --max-messages-per-prompt, --cli-scope.',
+        'Use --id <group-id> and any of: --provider, --model, --effort, --image-tag, --assistant-name, --max-messages-per-prompt.',
       handler: async (args) => {
         const id = args.id as string;
         if (!id) throw new Error('--id is required');
@@ -225,7 +174,7 @@ registerResource({
         const updates: Partial<
           Pick<
             ContainerConfigRow,
-            'provider' | 'model' | 'effort' | 'image_tag' | 'assistant_name' | 'max_messages_per_prompt' | 'cli_scope'
+            'provider' | 'model' | 'effort' | 'image_tag' | 'assistant_name' | 'max_messages_per_prompt'
           >
         > = {};
         if (args.provider !== undefined) {
@@ -242,17 +191,10 @@ registerResource({
         if (args.assistant_name !== undefined) updates.assistant_name = args.assistant_name as string;
         if (args.max_messages_per_prompt !== undefined)
           updates.max_messages_per_prompt = Number(args.max_messages_per_prompt);
-        if (args['cli-scope'] !== undefined || args.cli_scope !== undefined) {
-          const scope = (args['cli-scope'] ?? args.cli_scope) as string;
-          if (!['disabled', 'group', 'global'].includes(scope)) {
-            throw new Error('--cli-scope must be one of: disabled, group, global');
-          }
-          updates.cli_scope = scope;
-        }
 
         if (Object.keys(updates).length === 0) {
           throw new Error(
-            'Nothing to update — provide at least one of: --provider, --model, --effort, --image-tag, --assistant-name, --max-messages-per-prompt, --cli-scope',
+            'Nothing to update — provide at least one of: --provider, --model, --effort, --image-tag, --assistant-name, --max-messages-per-prompt',
           );
         }
 
@@ -263,7 +205,7 @@ registerResource({
       },
     },
     'config add-mcp-server': {
-      access: 'approval',
+      access: 'open',
       description:
         'Add an MCP server to a group. Requires `ncl groups restart` to take effect. ' +
         'Use --id <group-id> --name <server-name> --command <cmd> [--args <json-array>] [--env <json-object>].',
@@ -290,7 +232,7 @@ registerResource({
       },
     },
     'config remove-mcp-server': {
-      access: 'approval',
+      access: 'open',
       description:
         'Remove an MCP server from a group. Requires `ncl groups restart` to take effect. Use --id <group-id> --name <server-name>.',
       handler: async (args) => {
@@ -311,7 +253,7 @@ registerResource({
       },
     },
     'config add-package': {
-      access: 'approval',
+      access: 'open',
       description:
         'Add a package to a group. Requires `ncl groups restart --rebuild` to take effect. Use --id <group-id> and --apt <pkg> or --npm <pkg>.',
       handler: async (args) => {
@@ -349,7 +291,7 @@ registerResource({
       },
     },
     'config remove-package': {
-      access: 'approval',
+      access: 'open',
       description:
         'Remove a package from a group. Requires `ncl groups restart --rebuild` to take effect. Use --id <group-id> and --apt <pkg> or --npm <pkg>.',
       handler: async (args) => {

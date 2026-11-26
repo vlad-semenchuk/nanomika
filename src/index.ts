@@ -64,7 +64,6 @@ import './modules/index.js';
 // CLI command barrel — populates the `ncl` registry before the CLI server
 // accepts connections.
 import './cli/commands/index.js';
-import './cli/delivery-action.js';
 import { ensureSocketPathFits, startCliServer, stopCliServer } from './cli/socket-server.js';
 
 import type { ChannelAdapter, ChannelSetup } from './channels/adapter.js';
@@ -168,7 +167,7 @@ async function main(): Promise<void> {
           channelType: adapter.channelType,
           // platformId/threadId aren't surfaced by the current onAction
           // signature — registered handlers look them up from the
-          // pending_question / pending_approval row.
+          // pending_question row.
           platformId: '',
           threadId: null,
         }).catch((err) => {

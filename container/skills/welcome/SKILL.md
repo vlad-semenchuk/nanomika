@@ -44,15 +44,12 @@ You can produce real deliverables — reports, PDFs, charts, generated images �
 
 ---
 
-## Trust & Control — always include these
+## Trust & Control — always include this
 
-After the capabilities tour (or woven in naturally), cover these two points. Frame them positively — users stay in control.
-
-### Approvals
-Changes to your own setup (configuration, packages, MCP servers, wirings, roles) go to the owner for approval first. Nothing changes until they approve.
+After the capabilities tour (or woven in naturally), cover this point. Frame it positively — users stay in control.
 
 ### Access Control
-The owner decides who can talk to you. A message from a new chat or an unknown person triggers an approval request; nobody gets through without the owner's say-so.
+The owner decides who can talk to you. Messages from a new chat or an unknown person are ignored; nobody gets through without the owner's say-so.
 
 ---
 

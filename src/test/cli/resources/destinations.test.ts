@@ -1,11 +1,10 @@
 /**
- * Regression test for #2465 — approval-path `ncl destinations add/remove`
+ * Regression test for #2465 — `ncl destinations add/remove`
  * must hydrate every active session's `inbound.db` `destinations` table,
  * not just the central `agent_destinations` row.
  *
- * The approval handler in `dispatch.ts` re-enters `dispatch()` with
- * `caller: 'host'` after admin approval, so this test invokes dispatch
- * with the host caller — same code path as a real approval payload.
+ * This test invokes `dispatch()` with the host caller, the same path
+ * the `ncl` socket server uses.
  */
 import Database from 'better-sqlite3';
 import fs from 'fs';
@@ -92,8 +91,6 @@ describe('destinations CLI custom ops project to inbound.db (#2465)', () => {
     expect(readSessionDestinations(SOURCE, SESSION_A)).toEqual([]);
     expect(readSessionDestinations(SOURCE, SESSION_B)).toEqual([]);
 
-    // caller: 'host' is what the cli_command approval handler in dispatch.ts
-    // uses when it re-enters dispatch after admin approval.
     const resp = await dispatch(
       {
         id: 'req-1',

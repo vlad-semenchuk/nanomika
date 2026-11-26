@@ -11,10 +11,8 @@
  *   - src/modules/mount-security/ → container-runner
  *
  * To add a module: create `src/modules/<name>/index.ts` and append its import
- * below. Approvals loads first so `registerApprovalHandler` / `requestApproval`
- * are bound before any module that registers approval handlers.
+ * below.
  */
-import './approvals/index.js';
 import './interactive/index.js';
 import './scheduling/index.js';
 import './permissions/index.js';
