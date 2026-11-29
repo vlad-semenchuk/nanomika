@@ -4,3 +4,8 @@ onlyBuiltDependencies:
 
 # Minutes a version must have been on the registry before pnpm resolves it (3 days).
 minimumReleaseAge: 4320
+
+# Security: force patched versions of transitive dev dependencies (same major lines).
+overrides:
+  "brace-expansion@<1.1.21": "^1.1.21"
+  "@humanfs/node@<0.16.8": "^0.16.8"
