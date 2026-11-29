@@ -4,8 +4,6 @@ export interface AgentGroup {
   id: string;
   name: string;
   folder: string;
-  /** @deprecated Use container_configs.provider instead. */
-  agent_provider: string | null;
   created_at: string;
 }
 
@@ -13,7 +11,6 @@ export interface AgentGroup {
  *  materialized to `groups/<folder>/container.json` at spawn time. */
 export interface ContainerConfigRow {
   agent_group_id: string;
-  provider: string | null;
   model: string | null;
   effort: string | null;
   image_tag: string | null;
@@ -105,7 +102,6 @@ export interface Session {
   agent_group_id: string;
   messaging_group_id: string | null;
   thread_id: string | null;
-  agent_provider: string | null;
   status: 'active' | 'closed';
   container_status: 'running' | 'idle' | 'stopped';
   last_active: string | null;

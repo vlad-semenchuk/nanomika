@@ -26,9 +26,7 @@ import { fileURLToPath } from 'url';
 
 import { loadConfig } from './config.js';
 import { buildSystemPromptAddendum } from './destinations.js';
-// Providers barrel — each enabled provider self-registers on import.
-import './providers/index.js';
-import { createProvider, type ProviderName } from './providers/factory.js';
+import { ClaudeProvider } from './providers/claude.js';
 import { runPollLoop } from './poll-loop.js';
 
 function log(msg: string): void {
@@ -39,9 +37,8 @@ const CWD = '/workspace/agent';
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const providerName = config.provider.toLowerCase() as ProviderName;
 
-  log(`Starting agent-runner (provider: ${providerName})`);
+  log('Starting agent-runner');
 
   // Runtime-generated system-prompt addendum: agent identity (name) plus
   // the live destinations map. Everything else (capabilities, per-module
@@ -84,7 +81,7 @@ async function main(): Promise<void> {
     log(`Additional MCP server: ${name} (${serverConfig.command})`);
   }
 
-  const provider = createProvider(providerName, {
+  const provider = new ClaudeProvider({
     assistantName: config.assistantName || undefined,
     mcpServers,
     env: { ...process.env },
@@ -95,7 +92,6 @@ async function main(): Promise<void> {
 
   await runPollLoop({
     provider,
-    providerName,
     cwd: CWD,
     systemContext: { instructions },
   });

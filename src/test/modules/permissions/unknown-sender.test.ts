@@ -60,7 +60,7 @@ function dropped(platformId: string): Array<{ reason: string; user_id: string | 
 beforeEach(async () => {
   runMigrations(initTestDb());
   await import('../../../modules/permissions/index.js');
-  createAgentGroup({ id: 'ag-1', name: 'A', folder: 'a', agent_provider: null, created_at: now() });
+  createAgentGroup({ id: 'ag-1', name: 'A', folder: 'a', created_at: now() });
 });
 
 afterEach(() => {

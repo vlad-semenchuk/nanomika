@@ -47,7 +47,6 @@ function seedAgentAndChannel(): void {
     id: 'ag-1',
     name: 'Test Agent',
     folder: 'test-agent',
-    agent_provider: null,
     created_at: now(),
   });
   createMessagingGroup({

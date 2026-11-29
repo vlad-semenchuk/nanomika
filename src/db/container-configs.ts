@@ -1,14 +1,7 @@
 import type { ContainerConfigRow } from '../types.js';
 import { getDb } from './connection.js';
 
-const SCALAR_COLUMNS = new Set([
-  'provider',
-  'model',
-  'effort',
-  'image_tag',
-  'assistant_name',
-  'max_messages_per_prompt',
-]);
+const SCALAR_COLUMNS = new Set(['model', 'effort', 'image_tag', 'assistant_name', 'max_messages_per_prompt']);
 const JSON_COLUMNS = new Set(['skills', 'mcp_servers', 'packages_apt', 'packages_npm', 'additional_mounts']);
 
 export function getContainerConfig(agentGroupId: string): ContainerConfigRow | undefined {
@@ -25,11 +18,11 @@ export function createContainerConfig(config: ContainerConfigRow): void {
   getDb()
     .prepare(
       `INSERT INTO container_configs (
-        agent_group_id, provider, model, effort, image_tag, assistant_name,
+        agent_group_id, model, effort, image_tag, assistant_name,
         max_messages_per_prompt, skills, mcp_servers, packages_apt, packages_npm,
         additional_mounts, updated_at
       ) VALUES (
-        @agent_group_id, @provider, @model, @effort, @image_tag, @assistant_name,
+        @agent_group_id, @model, @effort, @image_tag, @assistant_name,
         @max_messages_per_prompt, @skills, @mcp_servers, @packages_apt, @packages_npm,
         @additional_mounts, @updated_at
       )`,
@@ -51,10 +44,7 @@ export function ensureContainerConfig(agentGroupId: string): void {
 export function updateContainerConfigScalars(
   agentGroupId: string,
   updates: Partial<
-    Pick<
-      ContainerConfigRow,
-      'provider' | 'model' | 'effort' | 'image_tag' | 'assistant_name' | 'max_messages_per_prompt'
-    >
+    Pick<ContainerConfigRow, 'model' | 'effort' | 'image_tag' | 'assistant_name' | 'max_messages_per_prompt'>
   >,
 ): void {
   const fields: string[] = [];

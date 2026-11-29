@@ -366,7 +366,7 @@ The receiving agent gets a normal chat message, attributed to the sending agent'
 /app/CLAUDE.md              ← mount: container/CLAUDE.md (read-only)
 ```
 
-Plus any validated `additionalMounts` from the container config and mounts contributed by the provider. The agent-runner runs the agent in `/workspace/agent/`. Only Docker is supported as the container runtime (`src/container-runtime.ts`).
+Plus any validated `additionalMounts` from the container config. The agent-runner runs the agent in `/workspace/agent/`. Only Docker is supported as the container runtime (`src/container-runtime.ts`).
 
 **Session DB concurrent access:** The host writes `inbound.db`, the agent-runner writes `outbound.db`. Each file has exactly one writer. Session DBs use `journal_mode=DELETE` (not WAL — WAL's memory-mapped `-shm` does not stay coherent across the container mount), and the host opens, writes and closes the DB on each operation. See the header of `src/session-manager.ts`.
 
@@ -452,7 +452,7 @@ NanoMika is customized by changing its code. The code is structured so that:
 
 4. **Don't over-split.** A simple change (e.g., adding a new message kind) shouldn't require edits across 5 files. Group related logic together.
 
-5. **Registration patterns over switch statements.** Channels (`registerChannelAdapter`), MCP tools (`registerTools`), providers (`registerProvider`), host modules, and delivery actions (`registerDeliveryAction`) use registration patterns. Adding one means adding a file and a registration call — not editing a central switch statement.
+5. **Registration patterns over switch statements.** Channels (`registerChannelAdapter`), MCP tools (`registerTools`), host modules, and delivery actions (`registerDeliveryAction`) use registration patterns. Adding one means adding a file and a registration call — not editing a central switch statement.
 
 **Practical example:** Adding a new channel requires:
 
@@ -461,8 +461,6 @@ NanoMika is customized by changing its code. The code is structured so that:
 - Zero changes to routing, formatting, delivery, or container code
 
 See [writing-a-channel.md](writing-a-channel.md).
-
-**Provider mount registration:** Providers that need host-side container setup register a contribution with `src/providers/provider-container-registry.ts` (extra mounts, env vars). The container runner collects the contribution for the session's provider — no need to edit `container-runner.ts`.
 
 **Config pattern:** Each channel module reads its own env vars directly from `.env`:
 
@@ -546,12 +544,11 @@ CREATE TABLE agent_groups (
   id               TEXT PRIMARY KEY,
   name             TEXT NOT NULL,
   folder           TEXT NOT NULL UNIQUE,
-  agent_provider   TEXT,              -- default for sessions (null = system default)
   created_at       TEXT NOT NULL
 );
 
--- Per-agent-group container config (provider, model, packages, MCP servers, mounts, skills)
--- container_configs (agent_group_id PK, provider, model, effort, image_tag, assistant_name,
+-- Per-agent-group container config (model, packages, MCP servers, mounts, skills)
+-- container_configs (agent_group_id PK, model, effort, image_tag, assistant_name,
 --   max_messages_per_prompt, skills, mcp_servers, packages_apt, packages_npm, additional_mounts, ...)
 
 -- Platform groups/channels (one chat on one platform)
@@ -618,7 +615,6 @@ CREATE TABLE sessions (
   agent_group_id     TEXT NOT NULL REFERENCES agent_groups(id),
   messaging_group_id TEXT REFERENCES messaging_groups(id),  -- null for internal/spawned sessions
   thread_id          TEXT,              -- platform thread ID (null for shared session mode)
-  agent_provider     TEXT,              -- override per session (null = inherit)
   status             TEXT DEFAULT 'active',    -- 'active' | 'closed'
   container_status   TEXT DEFAULT 'stopped',   -- 'running' | 'idle' | 'stopped'
   last_active        TEXT,              -- last message activity timestamp
@@ -659,7 +655,7 @@ All IO goes through the session DBs. No stdin, no stdout markers, no IPC files.
 2. If none, or only `trigger = 0` rows, sleep 1s and re-poll
 3. Record the batch as `processing` in `processing_ack`
 4. Handle `/clear` directly; run pre-task scripts for `task` rows
-5. Format the rest into a single prompt (strip routing fields, format by kind) and start a provider query
+5. Format the rest into a single prompt (strip routing fields, format by kind) and start a Claude query
 6. While the query runs, poll every 500ms and push follow-up messages into it
 7. On each result, split the text into `<message to="name">` blocks → write `messages_out` rows; mark the batch `completed`
 8. Back to step 1
@@ -728,14 +724,14 @@ Pre-scripts: if a task message has a `script` field, run it first. If `wakeAgent
 
 ### Agent-Runner Properties
 
-- AgentProvider interface wraps SDK-specific query logic (`container/agent-runner/src/providers/`: `claude`, plus `mock` for tests); providers self-register via `registerProvider()`
-- Session resume via provider-specific mechanisms (SDK session ID persisted in `session_state`)
+- `ClaudeProvider` (`container/agent-runner/src/providers/claude.ts`) wraps the SDK query logic behind a small `AgentProvider` interface that tests mock
+- Session resume via the SDK session ID persisted in `session_state`
 - System prompt loading from CLAUDE.md files
-- PreCompact hook for transcript archiving (Claude provider)
+- PreCompact hook for transcript archiving (Claude)
 - Script execution for task-kind messages
 
 ## Related Documents
 
 - **[api-details.md](api-details.md)** — Channel adapter interface, message content examples, host delivery logic
-- **[agent-runner-details.md](agent-runner-details.md)** — AgentProvider interface, MCP tools, message formatting, media handling, provider implementations
+- **[agent-runner-details.md](agent-runner-details.md)** — AgentProvider interface, MCP tools, message formatting, media handling, the Claude implementation
 - **[writing-a-channel.md](writing-a-channel.md)** — How to add a channel adapter

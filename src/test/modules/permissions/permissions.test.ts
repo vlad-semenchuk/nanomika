@@ -27,7 +27,6 @@ function seedAgentGroup(id: string): void {
     id,
     name: id.toUpperCase(),
     folder: id,
-    agent_provider: null,
     created_at: now(),
   });
 }

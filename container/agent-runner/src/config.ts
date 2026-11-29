@@ -10,7 +10,6 @@ import fs from 'fs';
 const CONFIG_PATH = '/workspace/agent/container.json';
 
 export interface RunnerConfig {
-  provider: string;
   assistantName: string;
   maxMessagesPerPrompt: number;
   mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }>;
@@ -37,7 +36,6 @@ export function loadConfig(): RunnerConfig {
   }
 
   _config = {
-    provider: (raw.provider as string) || 'claude',
     assistantName: (raw.assistantName as string) || '',
     maxMessagesPerPrompt: (raw.maxMessagesPerPrompt as number) || DEFAULT_MAX_MESSAGES,
     mcpServers: (raw.mcpServers as RunnerConfig['mcpServers']) || {},

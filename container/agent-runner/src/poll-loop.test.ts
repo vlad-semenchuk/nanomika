@@ -5,7 +5,7 @@ import { getPendingMessages, markCompleted } from './db/messages-in.js';
 import { getUndeliveredMessages } from './db/messages-out.js';
 import { formatMessages, extractRouting } from './formatter.js';
 import { isCorruptionError } from './poll-loop.js';
-import { MockProvider } from './providers/mock.js';
+import { MockProvider } from './test-helpers/mock-provider.js';
 
 beforeEach(() => {
   initTestSessionDb();
@@ -285,7 +285,7 @@ describe('origin metadata (from= attribute)', () => {
   });
 });
 
-describe('mock provider', () => {
+describe('MockProvider', () => {
   it('should produce init + result events', async () => {
     const provider = new MockProvider({}, (prompt) => `Echo: ${prompt}`);
     const query = provider.query({
@@ -330,8 +330,8 @@ describe('mock provider', () => {
   });
 });
 
-describe('end-to-end with mock provider', () => {
-  it('should read messages_in, process with mock provider, write messages_out', async () => {
+describe('end-to-end with MockProvider', () => {
+  it('should read messages_in, process with MockProvider, write messages_out', async () => {
     // Insert a chat message into inbound DB
     insertMessage('m1', 'chat', { sender: 'User', text: 'What is 2+2?' });
 
@@ -342,7 +342,7 @@ describe('end-to-end with mock provider', () => {
     const routing = extractRouting(messages);
     const prompt = formatMessages(messages);
 
-    // Create mock provider and run query
+    // Create MockProvider and run query
     const provider = new MockProvider({}, () => 'The answer is 4');
     const query = provider.query({
       prompt,

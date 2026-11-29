@@ -104,8 +104,8 @@ describe('routeAgentMessage return-path', () => {
     const db = initTestDb();
     runMigrations(db);
 
-    createAgentGroup({ id: A, name: 'A', folder: 'a', agent_provider: null, created_at: now() });
-    createAgentGroup({ id: B, name: 'B', folder: 'b', agent_provider: null, created_at: now() });
+    createAgentGroup({ id: A, name: 'A', folder: 'a', created_at: now() });
+    createAgentGroup({ id: B, name: 'B', folder: 'b', created_at: now() });
 
     // S1 (older), S2 (newer) — both active sessions on A.
     S1 = {
@@ -113,7 +113,6 @@ describe('routeAgentMessage return-path', () => {
       agent_group_id: A,
       messaging_group_id: null,
       thread_id: null,
-      agent_provider: null,
       status: 'active',
       container_status: 'stopped',
       last_active: null,
@@ -124,7 +123,6 @@ describe('routeAgentMessage return-path', () => {
       agent_group_id: A,
       messaging_group_id: null,
       thread_id: null,
-      agent_provider: null,
       status: 'active',
       container_status: 'stopped',
       last_active: null,
@@ -135,7 +133,6 @@ describe('routeAgentMessage return-path', () => {
       agent_group_id: B,
       messaging_group_id: null,
       thread_id: null,
-      agent_provider: null,
       status: 'active',
       container_status: 'stopped',
       last_active: null,
@@ -306,13 +303,12 @@ describe('routeAgentMessage return-path', () => {
   it('cross-agent-group guard: origin session belonging to wrong agent group is rejected', async () => {
     // Third agent group C sends to B, stamping source_session_id = SC on B's inbound.
     const C = 'ag-C';
-    createAgentGroup({ id: C, name: 'C', folder: 'c', agent_provider: null, created_at: now() });
+    createAgentGroup({ id: C, name: 'C', folder: 'c', created_at: now() });
     const SC: Session = {
       id: 'sess-C',
       agent_group_id: C,
       messaging_group_id: null,
       thread_id: null,
-      agent_provider: null,
       status: 'active',
       container_status: 'stopped',
       last_active: null,

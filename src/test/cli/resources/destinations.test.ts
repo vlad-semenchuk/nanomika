@@ -63,8 +63,8 @@ describe('destinations CLI custom ops project to inbound.db (#2465)', () => {
     const db = initTestDb();
     runMigrations(db);
 
-    createAgentGroup({ id: SOURCE, name: 'source', folder: 'source', agent_provider: null, created_at: now() });
-    createAgentGroup({ id: TARGET, name: 'target', folder: 'target', agent_provider: null, created_at: now() });
+    createAgentGroup({ id: SOURCE, name: 'source', folder: 'source', created_at: now() });
+    createAgentGroup({ id: TARGET, name: 'target', folder: 'target', created_at: now() });
 
     // Two active sessions for the source agent — both must receive the
     // projected destination row. Fixing only the "newest" session is a
@@ -75,7 +75,6 @@ describe('destinations CLI custom ops project to inbound.db (#2465)', () => {
         agent_group_id: SOURCE,
         messaging_group_id: null,
         thread_id: null,
-        agent_provider: null,
         status: 'active',
         container_status: 'stopped',
         last_active: null,

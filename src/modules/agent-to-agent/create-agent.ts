@@ -78,7 +78,6 @@ export async function handleCreateAgent(content: Record<string, unknown>, sessio
     id: agentGroupId,
     name,
     folder,
-    agent_provider: null,
     created_at: now,
   };
   createAgentGroup(newGroup);

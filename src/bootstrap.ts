@@ -69,7 +69,6 @@ function createFirstAgent(agentName: string): boolean {
     id: generateId('ag'),
     name: agentName,
     folder: DEFAULT_FOLDER,
-    agent_provider: null,
     created_at: now,
   });
   const ag = getAgentGroupByFolder(DEFAULT_FOLDER)!;

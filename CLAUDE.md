@@ -66,7 +66,7 @@ For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the
 | `src/modules/agent-to-agent/`                            | Agent destinations, agent-to-agent routing, `create_agent`                                                                               |
 | `src/modules/scheduling/`                                | Scheduled tasks and recurrence                                                                                                           |
 | `src/modules/mount-security/`                            | Validates extra mounts against `~/.config/nanomika/mount-allowlist.json`                                                                 |
-| `container/agent-runner/src/`                            | Agent-runner: poll loop, formatter, provider abstraction, MCP tools, destinations                                                        |
+| `container/agent-runner/src/`                            | Agent-runner: poll loop, formatter, Claude provider, MCP tools, destinations                                                        |
 | `container/skills/`                                      | Skills mounted into every agent session (`welcome`, `agent-browser`)                                                                     |
 | `container/CLAUDE.md`                                    | Base instructions shared by every agent                                                                                                  |
 | `scripts/chat.ts`                                        | The `pnpm run chat` terminal client                                                                                                      |
@@ -78,7 +78,7 @@ Only the local terminal channel (`src/channels/cli.ts`, socket `data/cli.sock`) 
 
 A channel is one file under `src/channels/` that implements `ChannelAdapter` (`src/channels/adapter.ts`) and calls `registerChannelAdapter`, plus one import line in `src/channels/index.ts`. See [docs/writing-a-channel.md](docs/writing-a-channel.md).
 
-Only the `claude` agent provider exists (`src/providers/`, `container/agent-runner/src/providers/`), plus a `mock` provider for tests.
+Claude is the only agent. The agent-runner talks to it through `ClaudeProvider` (`container/agent-runner/src/providers/claude.ts`); a mock (`container/agent-runner/src/test-helpers/mock-provider.ts`) stands in for it in tests.
 
 ## Admin CLI (`ncl`)
 
@@ -106,7 +106,7 @@ Flags are the column names in kebab-case (`--agent-group-id`). Key files: `src/c
 
 ## Container Config
 
-Per-agent-group container config (provider, model, effort, packages, MCP servers, mounts) lives in the `container_configs` table. It is written to `groups/<folder>/container.json` at spawn time so the runner can read it. Manage it with `ncl groups config get/update`.
+Per-agent-group container config (model, effort, packages, MCP servers, mounts) lives in the `container_configs` table. It is written to `groups/<folder>/container.json` at spawn time so the runner can read it. Manage it with `ncl groups config get/update`.
 
 Agents cannot change their own config; the owner does it from the host.
 

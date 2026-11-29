@@ -6,9 +6,9 @@ Implementation-level details for the agent-runner inside the container (`contain
 
 The agent-runner has two layers:
 
-1. **Agent-runner core** — owns the poll loop, message formatting, DB reads/writes, MCP tool implementations, routing, status management, and pre-task scripts. This is NanoMika-specific and shared across all providers.
+1. **Agent-runner core** — owns the poll loop, message formatting, DB reads/writes, MCP tool implementations, routing, status management, and pre-task scripts. This is NanoMika-specific and independent of the SDK layer below.
 
-2. **Agent provider** — owns the SDK interaction. Takes formatted prompts, pushes them to the SDK, yields events back. The image ships the `claude` provider (`providers/claude.ts`) plus a `mock` provider used by tests (`providers/mock.ts`).
+2. **Claude provider** — owns the SDK interaction (`providers/claude.ts`). Takes formatted prompts, pushes them to the SDK, yields events back. The poll loop depends only on the small `AgentProvider` interface, so tests inject a mock (`test-helpers/mock-provider.ts`).
 
 The boundary: the agent-runner decides **what** to send and **what to do** with results. The provider decides **how** to talk to the SDK.
 
@@ -238,7 +238,7 @@ Every prompt starts with a timezone header:
 
 **Batch formatting:** Multiple pending messages are combined into one prompt: the header, then all chat messages (one `<message>` per line, no outer wrapper), then tasks, webhooks and system blocks separated by blank lines.
 
-**Command detection:** `categorizeMessage()` classifies messages starting with `/`. `/clear` is handled by the runner itself: it clears the stored continuation and replies "Session cleared." For providers with `supportsNativeSlashCommands` (Claude), other admin commands (`/compact`, `/context`, `/cost`, `/files`) and unknown commands are passed raw to the SDK instead of XML-wrapped. Filtering and admin-permission gating happen on the host (`src/command-gate.ts`) before messages reach the container.
+**Command detection:** `categorizeMessage()` classifies messages starting with `/`. `/clear` is handled by the runner itself: it clears the stored continuation and replies "Session cleared." With `supportsNativeSlashCommands` (true for Claude), other admin commands (`/compact`, `/context`, `/cost`, `/files`) and unknown commands are passed raw to the SDK instead of XML-wrapped. Filtering and admin-permission gating happen on the host (`src/command-gate.ts`) before messages reach the container.
 
 ### Output and Routing
 
@@ -371,7 +371,7 @@ Separately, `compact-instructions.ts` prints compaction instructions (preserve m
 
 ### Session Resume
 
-The continuation (Claude session ID) is stored per provider in the `session_state` table of `outbound.db` under the key `continuation:<provider>`:
+The continuation (Claude session ID) is stored in the `session_state` table of `outbound.db` under the key `continuation`:
 
 - On startup, `getContinuation()` loads it, then `maybeRotateContinuation()` may drop it.
 - On each `init` event it is saved immediately, so a mid-turn crash still resumes on the next wake.
@@ -383,35 +383,23 @@ Because `outbound.db` lives in the session folder on the host, the continuation 
 
 `index.ts` reads its configuration from:
 
-- **`/workspace/agent/container.json`** (read-only mount, written by the host from the group's `container_configs` row): `provider` (default `claude`), `assistantName`, `maxMessagesPerPrompt`, `mcpServers`, `model`, `effort`. Loaded by `config.ts`.
-- **Environment:** only variables read by code NanoMika doesn't own: `TZ`, `ANTHROPIC_BASE_URL` (pointing at the host credential proxy) with a placeholder `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, and any provider-contributed env. The real credential never enters the container.
+- **`/workspace/agent/container.json`** (read-only mount, written by the host from the group's `container_configs` row): `assistantName`, `maxMessagesPerPrompt`, `mcpServers`, `model`, `effort`. Loaded by `config.ts`.
+- **Environment:** only variables read by code NanoMika doesn't own: `TZ`, `ANTHROPIC_BASE_URL` (pointing at the host credential proxy) with a placeholder `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`. The real credential never enters the container.
 - **Fixed mount paths:** `/workspace/inbound.db`, `/workspace/outbound.db`, `/workspace/outbox/`, `/workspace/agent/` (agent group folder), `/app/src/` (agent-runner source, RO), `/app/skills/` (container skills, RO), `/app/CLAUDE.md` (shared base instructions, RO), `/home/node/.claude/` (per-group Claude state). Optional extra mounts appear under `/workspace/extra/*`.
 
 Startup steps:
 1. Build the system-prompt addendum (`buildSystemPromptAddendum()` in `destinations.ts`): agent name plus the live destinations list. Everything else is loaded by Claude Code from `/workspace/agent/CLAUDE.md`, which the host composes on every spawn from `/app/CLAUDE.md`, skill fragments and MCP-tool instruction fragments; per-group memory is `/workspace/agent/CLAUDE.local.md`.
 2. Discover additional directories under `/workspace/extra/*`.
 3. Build `mcpServers`: the built-in `nanomika` server (`bun run mcp-tools/index.ts`) plus any servers from `container.json`.
-4. Create the provider and enter the poll loop.
+4. Construct `ClaudeProvider` and enter the poll loop.
 
 No stdin, no initial prompt — messages are already in the session DB.
-
-### Provider Factory
-
-```typescript
-type ProviderName = string;
-
-function createProvider(name: ProviderName, options: ProviderOptions = {}): AgentProvider {
-  return getProviderFactory(name)(options);
-}
-```
-
-Each provider module calls `registerProvider(name, factory)` at top level (`providers/provider-registry.ts`); the barrel `providers/index.ts` imports every provider module for that side effect. `getProviderFactory()` throws `Unknown provider: <name>. Registered: ...` for an unregistered name.
 
 ## Agent-Runner Properties
 
 - Runs on Bun directly from TypeScript source (`exec bun run /app/src/index.ts`); no build step in the image
 - The MCP server is a separate Bun process spawned by the SDK from the `mcpServers` config
-- The MCP server binary is shared across providers — same tools, same DB access
+- The MCP server binary is shared by every session — same tools, same DB access
 - Additional directories discovery (`/workspace/extra/*`)
 - There is no `ncl` inside the container; the admin CLI runs only on the host
 - Logging via stderr (`[agent-runner] ...`, `[poll-loop] ...`, `[mcp-tools] ...`)

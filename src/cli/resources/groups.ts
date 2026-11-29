@@ -15,7 +15,6 @@ import { registerResource } from '../crud.js';
 function presentConfig(row: ContainerConfigRow): Record<string, unknown> {
   return {
     agent_group_id: row.agent_group_id,
-    provider: row.provider,
     model: row.model,
     effort: row.effort,
     image_tag: row.image_tag,
@@ -158,7 +157,7 @@ registerResource({
       access: 'open',
       description:
         'Update container config scalar fields. Changes are saved but do NOT take effect until you run `ncl groups restart`. ' +
-        'Use --id <group-id> and any of: --provider, --model, --effort, --image-tag, --assistant-name, --max-messages-per-prompt.',
+        'Use --id <group-id> and any of: --model, --effort, --image-tag, --assistant-name, --max-messages-per-prompt.',
       handler: async (args) => {
         const id = args.id as string;
         if (!id) throw new Error('--id is required');
@@ -166,19 +165,8 @@ registerResource({
         if (!row) throw new Error(`No container config for group: ${id}`);
 
         const updates: Partial<
-          Pick<
-            ContainerConfigRow,
-            'provider' | 'model' | 'effort' | 'image_tag' | 'assistant_name' | 'max_messages_per_prompt'
-          >
+          Pick<ContainerConfigRow, 'model' | 'effort' | 'image_tag' | 'assistant_name' | 'max_messages_per_prompt'>
         > = {};
-        if (args.provider !== undefined) {
-          // An unknown name would crash every container at startup. `mock`
-          // is the test provider; it answers with canned text.
-          if (!['claude', 'mock'].includes(String(args.provider))) {
-            throw new Error('--provider must be one of: claude, mock');
-          }
-          updates.provider = args.provider as string;
-        }
         if (args.model !== undefined) updates.model = args.model as string;
         if (args.effort !== undefined) updates.effort = args.effort as string;
         if (args.image_tag !== undefined) updates.image_tag = args.image_tag as string;
@@ -188,7 +176,7 @@ registerResource({
 
         if (Object.keys(updates).length === 0) {
           throw new Error(
-            'Nothing to update — provide at least one of: --provider, --model, --effort, --image-tag, --assistant-name, --max-messages-per-prompt',
+            'Nothing to update — provide at least one of: --model, --effort, --image-tag, --assistant-name, --max-messages-per-prompt',
           );
         }
 

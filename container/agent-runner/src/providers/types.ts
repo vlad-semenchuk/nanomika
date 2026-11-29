@@ -31,10 +31,7 @@ export interface AgentProvider {
   maybeRotateContinuation?(continuation: string, cwd: string): string | null;
 }
 
-/**
- * Options passed to provider constructors. Fields are common to most
- * providers; individual providers may ignore any they don't need.
- */
+/** Options passed to the provider constructor. */
 export interface ProviderOptions {
   assistantName?: string;
   mcpServers?: Record<string, McpServerConfig>;

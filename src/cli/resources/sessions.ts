@@ -21,11 +21,6 @@ registerResource({
       description: 'Thread ID. Only set for per-thread session mode.',
     },
     {
-      name: 'agent_provider',
-      type: 'string',
-      description: 'Provider override. Null means inherit from agent group.',
-    },
-    {
       name: 'status',
       type: 'string',
       description: '"active" receives messages. "closed" is archived.',

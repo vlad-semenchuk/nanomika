@@ -12,7 +12,7 @@
  *   - `src/host-sweep.ts` → MODULE-HOOK:scheduling-recurrence calls
  *     `handleRecurrence` each sweep tick.
  *   - `container/agent-runner/src/poll-loop.ts` → MODULE-HOOK:scheduling-pre-task
- *     runs `applyPreTaskScripts` before the provider call so tasks carrying
+ *     runs `applyPreTaskScripts` before the agent call so tasks carrying
  *     a pre-agent script can gate their own execution.
  *
  * Tasks are `messages_in` rows with `kind='task'`, so the module uses the

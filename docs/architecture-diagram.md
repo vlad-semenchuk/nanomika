@@ -81,7 +81,7 @@ sequenceDiagram
   R->>IDB: INSERT messages_in (even seq)
   R->>C: wake container (docker run / already running)
   C->>IDB: poll messages_in
-  C->>C: format xml, stream to selected provider
+  C->>C: format xml, stream to Claude
   C->>ODB: INSERT messages_out (odd seq)<br/>parse <message to="name"> blocks
   D->>ODB: 1s poll (active) / 60s (sweep)
   D->>D: re-validate against agent_destinations
@@ -131,7 +131,6 @@ erDiagram
     string id
     string name
     string folder
-    string agent_provider
   }
   messaging_groups {
     string id

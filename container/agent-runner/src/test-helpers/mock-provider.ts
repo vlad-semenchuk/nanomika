@@ -1,8 +1,8 @@
-import { registerProvider } from './provider-registry.js';
-import type { AgentProvider, AgentQuery, ProviderEvent, ProviderOptions, QueryInput } from './types.js';
+import type { AgentProvider, AgentQuery, ProviderEvent, ProviderOptions, QueryInput } from '../providers/types.js';
 
 /**
- * Mock provider for testing. Returns canned responses.
+ * Test double for `AgentProvider` (the real one is `ClaudeProvider`).
+ * Not imported by production code. Returns canned responses.
  * Supports push() — queued messages produce additional results.
  */
 export class MockProvider implements AgentProvider {
@@ -73,5 +73,3 @@ export class MockProvider implements AgentProvider {
     };
   }
 }
-
-registerProvider('mock', (opts) => new MockProvider(opts));

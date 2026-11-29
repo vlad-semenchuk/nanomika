@@ -165,7 +165,7 @@ Writer: `container/agent-runner/src/db/messages-in.ts`. Crash recovery: on conta
 
 ### 4.3 `session_state`
 
-Persistent container-owned KV store. Main consumer is each agent provider's continuation id (key `continuation:<provider>`, e.g. the Claude Agent SDK session ID) — storing it here lets the agent's conversation resume across container restarts. `/clear` removes the current provider's continuation.
+Persistent container-owned KV store. Main consumer is the continuation id (key `continuation`, the Claude Agent SDK session ID) — storing it here lets the agent's conversation resume across container restarts. `/clear` removes the continuation.
 
 ```sql
 CREATE TABLE session_state (

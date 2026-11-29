@@ -2,18 +2,13 @@
  * Persistent key/value state for the container. Lives in outbound.db
  * (container-owned, already scoped per channel/thread).
  *
- * Primary use: remember each provider's opaque continuation id so the
- * agent's conversation resumes across container restarts. Keyed per
- * provider because continuations are provider-private — a Claude
- * conversation id means nothing to Codex and vice versa. Switching
- * providers is therefore lossless: each provider's last thread stays
- * on file and resumes cleanly if the user flips back.
+ * Primary use: remember the Claude session id (the opaque
+ * continuation) so the agent's conversation resumes across container
+ * restarts.
  */
 import { getOutboundDb } from './connection.js';
 
-function continuationKey(providerName: string): string {
-  return `continuation:${providerName.toLowerCase()}`;
-}
+const CONTINUATION_KEY = 'continuation';
 
 function getValue(key: string): string | undefined {
   const row = getOutboundDb()
@@ -32,14 +27,14 @@ function deleteValue(key: string): void {
   getOutboundDb().prepare('DELETE FROM session_state WHERE key = ?').run(key);
 }
 
-export function getContinuation(providerName: string): string | undefined {
-  return getValue(continuationKey(providerName));
+export function getContinuation(): string | undefined {
+  return getValue(CONTINUATION_KEY);
 }
 
-export function setContinuation(providerName: string, id: string): void {
-  setValue(continuationKey(providerName), id);
+export function setContinuation(id: string): void {
+  setValue(CONTINUATION_KEY, id);
 }
 
-export function clearContinuation(providerName: string): void {
-  deleteValue(continuationKey(providerName));
+export function clearContinuation(): void {
+  deleteValue(CONTINUATION_KEY);
 }

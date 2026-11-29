@@ -52,12 +52,6 @@ function generateId(): string {
 
 export interface PollLoopConfig {
   provider: AgentProvider;
-  /**
-   * Name of the provider (e.g. "claude", "mock"). Used to key
-   * the stored continuation per-provider so flipping providers doesn't
-   * resurrect a stale id from a different backend.
-   */
-  providerName: string;
   cwd: string;
   systemContext?: {
     instructions?: string;
@@ -77,10 +71,8 @@ export interface PollLoopConfig {
 export async function runPollLoop(config: PollLoopConfig): Promise<void> {
   // Resume the agent's prior session from a previous container run if one
   // was persisted. The continuation is opaque to the poll-loop — the
-  // provider decides how to use it (Claude resumes a .jsonl transcript,
-  // other providers may reload a thread ID, etc.). Keyed per-provider so
-  // a Codex thread id never gets handed to Claude or vice versa.
-  let continuation: string | undefined = getContinuation(config.providerName);
+  // provider decides how to use it (Claude resumes a .jsonl transcript).
+  let continuation: string | undefined = getContinuation();
 
   // Before resuming, drop a session whose on-disk transcript has grown too
   // large/old to cold-resume within the host's idle ceiling. Without this a
@@ -90,7 +82,7 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     const rotateReason = config.provider.maybeRotateContinuation?.(continuation, config.cwd);
     if (rotateReason) {
       log(`Rotating session — ${rotateReason}; starting fresh`);
-      clearContinuation(config.providerName);
+      clearContinuation();
       continuation = undefined;
     }
   }
@@ -148,7 +140,7 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
       if (msg.kind === 'chat' && isClearCommand(msg)) {
         log('Clearing session (resetting continuation)');
         continuation = undefined;
-        clearContinuation(config.providerName);
+        clearContinuation();
         writeMessageOut({
           id: generateId(),
           kind: 'chat',
@@ -198,7 +190,7 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     }
 
     // Format messages: passthrough commands get raw text (only if the
-    // provider natively handles slash commands), others get XML.
+    // provider handles slash commands natively, as Claude does), others get XML.
     const prompt = formatMessagesWithCommands(keep, config.provider.supportsNativeSlashCommands);
 
     log(`Processing ${keep.length} message(s), kinds: ${[...new Set(keep.map((m) => m.kind))].join(',')}`);
@@ -217,10 +209,10 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     // can stamp it on outbound rows — needed for a2a return-path routing.
     setCurrentInReplyTo(routing.inReplyTo);
     try {
-      const result = await processQuery(query, routing, processingIds, config.providerName);
+      const result = await processQuery(query, routing, processingIds);
       if (result.continuation && result.continuation !== continuation) {
         continuation = result.continuation;
-        setContinuation(config.providerName, continuation);
+        setContinuation(continuation);
       }
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
@@ -232,7 +224,7 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
       if (continuation && config.provider.isSessionInvalid(err)) {
         log(`Stale session detected (${continuation}) — clearing for next retry`);
         continuation = undefined;
-        clearContinuation(config.providerName);
+        clearContinuation();
       }
 
       // Write error response so the user knows something went wrong
@@ -297,7 +289,6 @@ async function processQuery(
   query: AgentQuery,
   routing: RoutingContext,
   initialBatchIds: string[],
-  providerName: string,
 ): Promise<QueryResult> {
   let queryContinuation: string | undefined;
   let done = false;
@@ -432,7 +423,7 @@ async function processQuery(
         // container died between `init` and `result`, the SDK session was
         // effectively orphaned and the next message started a blank
         // Claude session with no prior context.
-        setContinuation(providerName, event.continuation);
+        setContinuation(event.continuation);
       } else if (event.type === 'result') {
         // A result — with or without text — means the turn is done. Mark
         // the initial batch completed now so the host sweep doesn't see

@@ -35,14 +35,6 @@ import { initGroupFilesystem } from './group-init.js';
 import { stopTypingRefresh } from './modules/typing/index.js';
 import { log } from './log.js';
 import { validateAdditionalMounts } from './modules/mount-security/index.js';
-// Provider host-side config barrel — each provider that needs host-side
-// container setup self-registers on import.
-import './providers/index.js';
-import {
-  getProviderContainerConfig,
-  type ProviderContainerContribution,
-  type VolumeMount,
-} from './providers/provider-container-registry.js';
 import {
   heartbeatPath,
   markContainerRunning,
@@ -125,18 +117,13 @@ async function spawnContainer(session: Session): Promise<void> {
   writeSessionRouting(agentGroup.id, session.id);
 
   // Materialize container.json from DB — writes fresh file and returns
-  // the config object, threaded through provider resolution, buildMounts,
+  // the config object, threaded through buildMounts
   // and buildContainerArgs so we don't re-read.
   const containerConfig = materializeContainerJson(agentGroup.id);
 
-  // Resolve the effective provider + any host-side contribution it declares
-  // (extra mounts, env passthrough). Computed once and threaded through both
-  // buildMounts and buildContainerArgs so side effects (mkdir, etc.) fire once.
-  const { contribution } = resolveProviderContribution(session, agentGroup, containerConfig);
-
-  const mounts = buildMounts(agentGroup, session, containerConfig, contribution);
+  const mounts = buildMounts(agentGroup, session, containerConfig);
   const containerName = `nanomika-${agentGroup.folder}-${Date.now()}`;
-  const args = await buildContainerArgs(mounts, containerName, containerConfig, contribution);
+  const args = await buildContainerArgs(mounts, containerName, containerConfig);
 
   log.info('Spawning container', { sessionId: session.id, agentGroup: agentGroup.name, containerName });
 
@@ -198,44 +185,16 @@ export function killContainer(sessionId: string, reason: string, onExit?: () => 
   }
 }
 
-/**
- * Resolve the provider name for a session:
- *
- *   sessions.agent_provider
- *     → container_configs.provider
- *     → 'claude'
- *
- * Pure so the precedence can be unit-tested without a DB or filesystem.
- */
-export function resolveProviderName(
-  sessionProvider: string | null | undefined,
-  containerConfigProvider: string | null | undefined,
-): string {
-  return (sessionProvider || containerConfigProvider || 'claude').toLowerCase();
-}
-
-function resolveProviderContribution(
-  session: Session,
-  agentGroup: AgentGroup,
-  containerConfig: import('./container-config.js').ContainerConfig,
-): { provider: string; contribution: ProviderContainerContribution } {
-  const provider = resolveProviderName(session.agent_provider, containerConfig.provider);
-  const fn = getProviderContainerConfig(provider);
-  const contribution = fn
-    ? fn({
-        sessionDir: sessionDir(agentGroup.id, session.id),
-        agentGroupId: agentGroup.id,
-        hostEnv: process.env,
-      })
-    : {};
-  return { provider, contribution };
+interface VolumeMount {
+  hostPath: string;
+  containerPath: string;
+  readonly: boolean;
 }
 
 function buildMounts(
   agentGroup: AgentGroup,
   session: Session,
   containerConfig: import('./container-config.js').ContainerConfig,
-  providerContribution: ProviderContainerContribution,
 ): VolumeMount[] {
   const projectRoot = process.cwd();
 
@@ -312,11 +271,6 @@ function buildMounts(
     mounts.push(...validated);
   }
 
-  // Provider-contributed mounts
-  if (providerContribution.mounts) {
-    mounts.push(...providerContribution.mounts);
-  }
-
   return mounts;
 }
 
@@ -391,20 +345,12 @@ async function buildContainerArgs(
   mounts: VolumeMount[],
   containerName: string,
   containerConfig: import('./container-config.js').ContainerConfig,
-  providerContribution: ProviderContainerContribution,
 ): Promise<string[]> {
   const args: string[] = ['run', '--rm', '--name', containerName, '--label', CONTAINER_INSTALL_LABEL];
 
   // Environment — only vars read by code we don't own.
   // Everything NanoMika-specific is in container.json (read by runner at startup).
   args.push('-e', `TZ=${TIMEZONE}`);
-
-  // Provider-contributed env vars
-  if (providerContribution.env) {
-    for (const [key, value] of Object.entries(providerContribution.env)) {
-      args.push('-e', `${key}=${value}`);
-    }
-  }
 
   // Credential proxy — containers route Anthropic API calls through the
   // host-side proxy (credential-proxy.ts), which injects the real key/token so

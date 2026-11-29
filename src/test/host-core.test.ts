@@ -71,7 +71,6 @@ describe('session manager', () => {
       id: 'ag-1',
       name: 'Test Agent',
       folder: 'test-agent',
-      agent_provider: null,
       created_at: now(),
     });
     createMessagingGroup({
@@ -363,7 +362,6 @@ describe('router', () => {
       id: 'ag-1',
       name: 'Test Agent',
       folder: 'test-agent',
-      agent_provider: null,
       created_at: now(),
     });
     // Use 'public' policy so the router tests exercise routing, not the
@@ -506,7 +504,6 @@ describe('router', () => {
       id: 'ag-2',
       name: 'Secondary Agent',
       folder: 'secondary-agent',
-      agent_provider: null,
       created_at: now(),
     });
     createMessagingGroupAgent({
@@ -603,7 +600,6 @@ describe('routing metadata preservation', () => {
       id: 'ag-1',
       name: 'Test Agent',
       folder: 'test-agent',
-      agent_provider: null,
       created_at: now(),
     });
     createMessagingGroup({
@@ -662,7 +658,6 @@ describe('routing metadata preservation', () => {
       id: 'ag-2',
       name: 'Agent Two',
       folder: 'agent-two',
-      agent_provider: null,
       created_at: now(),
     });
     createMessagingGroupAgent({
@@ -710,7 +705,6 @@ describe('writeSessionRouting', () => {
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',
-      agent_provider: null,
       created_at: now(),
     });
     createMessagingGroup({
@@ -747,7 +741,6 @@ describe('writeSessionRouting', () => {
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',
-      agent_provider: null,
       created_at: now(),
     });
 
@@ -775,7 +768,6 @@ describe('writeSessionRouting', () => {
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',
-      agent_provider: null,
       created_at: now(),
     });
     createMessagingGroup({
@@ -814,7 +806,6 @@ describe('agent-shared session resolution', () => {
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',
-      agent_provider: null,
       created_at: now(),
     });
 
@@ -831,7 +822,6 @@ describe('agent-shared session resolution', () => {
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',
-      agent_provider: null,
       created_at: now(),
     });
 
@@ -846,7 +836,6 @@ describe('agent-to-agent routing', () => {
       id: 'ag-pa',
       name: 'PA',
       folder: 'pa-agent',
-      agent_provider: null,
       created_at: now(),
     });
     createMessagingGroup({
@@ -862,7 +851,6 @@ describe('agent-to-agent routing', () => {
       id: 'ag-researcher',
       name: 'Researcher',
       folder: 'researcher-agent',
-      agent_provider: null,
       created_at: now(),
     });
 
@@ -997,7 +985,6 @@ describe('delivery', () => {
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',
-      agent_provider: null,
       created_at: now(),
     });
     createMessagingGroup({

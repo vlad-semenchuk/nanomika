@@ -4,7 +4,7 @@ import { initTestSessionDb, closeSessionDb, getInboundDb, getOutboundDb } from '
 import { getUndeliveredMessages } from './db/messages-out.js';
 import { getPendingMessages } from './db/messages-in.js';
 import { getContinuation, setContinuation } from './db/session-state.js';
-import { MockProvider } from './providers/mock.js';
+import { MockProvider } from './test-helpers/mock-provider.js';
 import { runPollLoop } from './poll-loop.js';
 
 beforeEach(() => {
@@ -313,7 +313,6 @@ async function runPollLoopWithTimeout(provider: MockProvider, signal: AbortSigna
   return Promise.race([
     runPollLoop({
       provider,
-      providerName: 'mock',
       cwd: '/tmp',
     }),
     new Promise<void>((_, reject) => {
@@ -388,7 +387,7 @@ describe('poll loop — stale session recovery', () => {
   it('clears continuation when provider reports session invalid', async () => {
     // Pre-seed a continuation so the local variable in runPollLoop is set.
     // Without this, the `if (continuation && isSessionInvalid)` check skips.
-    setContinuation('mock', 'pre-existing-session');
+    setContinuation('pre-existing-session');
 
     insertMessage('m1', { sender: 'Alice', text: 'stale session' }, { platformId: 'chan-1', channelType: 'discord' });
 
@@ -405,7 +404,7 @@ describe('poll loop — stale session recovery', () => {
     expect(JSON.parse(out[0].content).text).toContain('Error:');
 
     // Continuation was cleared (isSessionInvalid returned true)
-    expect(getContinuation('mock')).toBeUndefined();
+    expect(getContinuation()).toBeUndefined();
 
     await loopPromise.catch(() => {});
   });
@@ -414,8 +413,8 @@ describe('poll loop — stale session recovery', () => {
 describe('poll loop — /clear command', () => {
   it('clears session, writes confirmation, skips query', async () => {
     // Seed a continuation so we can verify it gets cleared
-    setContinuation('mock', 'existing-session-id');
-    expect(getContinuation('mock')).toBe('existing-session-id');
+    setContinuation('existing-session-id');
+    expect(getContinuation()).toBe('existing-session-id');
 
     // Insert a /clear command
     getInboundDb()
@@ -437,7 +436,7 @@ describe('poll loop — /clear command', () => {
     expect(JSON.parse(out[0].content).text).toBe('Session cleared.');
 
     // Continuation was cleared
-    expect(getContinuation('mock')).toBeUndefined();
+    expect(getContinuation()).toBeUndefined();
 
     // Command message was completed
     const pending = getPendingMessages();

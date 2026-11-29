@@ -11,7 +11,6 @@ export const migration001: Migration = {
         id               TEXT PRIMARY KEY,
         name             TEXT NOT NULL,
         folder           TEXT NOT NULL UNIQUE,
-        agent_provider   TEXT,
         created_at       TEXT NOT NULL
       );
 
@@ -80,7 +79,6 @@ export const migration001: Migration = {
         agent_group_id     TEXT NOT NULL REFERENCES agent_groups(id),
         messaging_group_id TEXT REFERENCES messaging_groups(id),
         thread_id          TEXT,
-        agent_provider     TEXT,
         status             TEXT DEFAULT 'active',
         container_status   TEXT DEFAULT 'stopped',
         last_active        TEXT,
@@ -106,7 +104,6 @@ export const migration001: Migration = {
 
       CREATE TABLE container_configs (
         agent_group_id          TEXT PRIMARY KEY REFERENCES agent_groups(id) ON DELETE CASCADE,
-        provider                TEXT,
         model                   TEXT,
         effort                  TEXT,
         image_tag               TEXT,

@@ -71,13 +71,12 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
     const MGID = 'mg-1';
     const UID = 'tg:42';
 
-    createAgentGroup({ id: GID, name: 'victim', folder: 'victim', agent_provider: null, created_at: now() });
+    createAgentGroup({ id: GID, name: 'victim', folder: 'victim', created_at: now() });
     createSession({
       id: SID,
       agent_group_id: GID,
       messaging_group_id: null,
       thread_id: null,
-      agent_provider: null,
       status: 'active',
       container_status: 'stopped',
       last_active: null,
@@ -119,9 +118,9 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
     // Container config row exercises the ON DELETE CASCADE on container_configs.
     db.prepare(
       `INSERT INTO container_configs
-         (agent_group_id, provider, model, effort, image_tag, assistant_name, max_messages_per_prompt,
+         (agent_group_id, model, effort, image_tag, assistant_name, max_messages_per_prompt,
           skills, mcp_servers, packages_apt, packages_npm, additional_mounts, updated_at)
-       VALUES (?, NULL, NULL, NULL, NULL, NULL, NULL, '"all"', '{}', '[]', '[]', '[]', ?)`,
+       VALUES (?, NULL, NULL, NULL, NULL, NULL, '"all"', '{}', '[]', '[]', '[]', ?)`,
     ).run(GID, now());
 
     const resp = await dispatch({ id: 'req-del', command: 'groups-delete', args: { id: GID } }, { caller: 'host' });
@@ -156,8 +155,8 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
   it('removes polymorphic agent_destinations that point at the deleted group', async () => {
     const A = 'ag-a';
     const B = 'ag-b';
-    createAgentGroup({ id: A, name: 'a', folder: 'a', agent_provider: null, created_at: now() });
-    createAgentGroup({ id: B, name: 'b', folder: 'b', agent_provider: null, created_at: now() });
+    createAgentGroup({ id: A, name: 'a', folder: 'a', created_at: now() });
+    createAgentGroup({ id: B, name: 'b', folder: 'b', created_at: now() });
 
     const db = getDb();
 
@@ -217,7 +216,7 @@ describe('groups CLI input validation', () => {
   });
 
   it('refuses package names with shell or Dockerfile syntax', async () => {
-    createAgentGroup({ id: 'ag-1', name: 'A', folder: 'a', agent_provider: null, created_at: now() });
+    createAgentGroup({ id: 'ag-1', name: 'A', folder: 'a', created_at: now() });
     ensureContainerConfig('ag-1');
     for (const apt of ['curl; rm -rf /', 'x\nCOPY . /loot', '$(id)', '-oDebug::pkgProblemResolver=1']) {
       expect((await run('groups-config-add-package', { id: 'ag-1', apt })).ok, apt).toBe(false);
@@ -227,10 +226,10 @@ describe('groups CLI input validation', () => {
     expect((await run('groups-config-add-package', { id: 'ag-1', npm: '@scope/pkg@1.2.3' })).ok).toBe(true);
   });
 
-  it('refuses an unknown provider', async () => {
-    createAgentGroup({ id: 'ag-1', name: 'A', folder: 'a', agent_provider: null, created_at: now() });
+  it('updates scalar fields and refuses an empty update', async () => {
+    createAgentGroup({ id: 'ag-1', name: 'A', folder: 'a', created_at: now() });
     ensureContainerConfig('ag-1');
-    expect((await run('groups-config-update', { id: 'ag-1', provider: 'opencode' })).ok).toBe(false);
-    expect((await run('groups-config-update', { id: 'ag-1', provider: 'claude' })).ok).toBe(true);
+    expect((await run('groups-config-update', { id: 'ag-1' })).ok).toBe(false);
+    expect((await run('groups-config-update', { id: 'ag-1', model: 'sonnet' })).ok).toBe(true);
   });
 });

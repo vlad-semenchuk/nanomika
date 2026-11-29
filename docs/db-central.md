@@ -17,7 +17,6 @@ CREATE TABLE agent_groups (
   id               TEXT PRIMARY KEY,
   name             TEXT NOT NULL,
   folder           TEXT NOT NULL UNIQUE,
-  agent_provider   TEXT,
   created_at       TEXT NOT NULL
 );
 ```
@@ -137,7 +136,6 @@ CREATE TABLE sessions (
   agent_group_id     TEXT NOT NULL REFERENCES agent_groups(id),
   messaging_group_id TEXT REFERENCES messaging_groups(id),
   thread_id          TEXT,
-  agent_provider     TEXT,
   status             TEXT DEFAULT 'active',
   container_status   TEXT DEFAULT 'stopped',
   last_active        TEXT,
@@ -208,12 +206,11 @@ CREATE UNIQUE INDEX idx_schema_version_name ON schema_version(name);
 
 ### 1.11 `container_configs`
 
-Per-agent-group container runtime config. Source of truth for provider, model, packages, MCP servers, mounts, etc. Materialized to `groups/<folder>/container.json` at spawn time by `materializeContainerJson()` in `src/container-config.ts`.
+Per-agent-group container runtime config. Source of truth for model, packages, MCP servers, mounts, etc. Materialized to `groups/<folder>/container.json` at spawn time by `materializeContainerJson()` in `src/container-config.ts`.
 
 ```sql
 CREATE TABLE container_configs (
   agent_group_id         TEXT PRIMARY KEY REFERENCES agent_groups(id) ON DELETE CASCADE,
-  provider               TEXT,
   model                  TEXT,
   effort                 TEXT,
   image_tag              TEXT,

@@ -83,7 +83,6 @@ describe('bootstrapFirstAgent', () => {
       id: 'ag-existing',
       name: 'Existing',
       folder: 'existing',
-      agent_provider: null,
       created_at: new Date().toISOString(),
     });
 
