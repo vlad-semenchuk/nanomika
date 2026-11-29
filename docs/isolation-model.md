@@ -71,6 +71,8 @@ ncl wirings update --id <wiring-id> --session-mode agent-shared
 
 `ncl wirings create` also accepts `--engage-mode`, `--engage-pattern`, `--sender-scope` and `--ignored-message-policy` (see `ncl wirings help`). It inserts only the wiring row; if the agent must send to a chat other than the one a session started from (common with `agent-shared`), add a destination too: `ncl destinations add --agent-group-id <ag-id> --local-name <name> --target-type channel --target-id <mg-id>`.
 
+Engage modes: `pattern` matches a regex against every message, `mention` engages only when the adapter flags the message as a mention (adapters set this for @mentions and DMs), and `mention-sticky` engages on a mention or, in group chats only (`is_group != 0`), when an active session already exists for that agent + chat + thread. "Sticky" therefore means session existence, and it never sticks in DMs. With `--ignored-message-policy accumulate`, messages that do not engage the agent are stored in its session as silent context without waking it. Messages refused by the access or sender-scope gate are never accumulated.
+
 ---
 
 ## How to Decide
@@ -97,6 +99,12 @@ The key question: **Are you okay with any and every piece of information from on
 If the participants are the same across channels → same agent group is usually fine.
 
 If different people are involved → separate agent groups. Information will cross-pollinate through agent memory if you don't.
+
+## Several Agents in One Chat
+
+When a messaging group has several wirings, the router evaluates every wiring independently (fan-out, not first-match). Each engaging agent gets its own session, its own `messages_in` row and its own wake. The access and sender-scope gates refuse per agent.
+
+`priority` only sets iteration order (`priority DESC`), meaning which agent is woken first. It is not exclusive. `ncl wirings` cannot set it; it defaults to 0.
 
 ## Entity Model
 

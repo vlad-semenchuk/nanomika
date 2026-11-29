@@ -12,7 +12,7 @@ import { TIMEZONE, formatLocalTime } from './timezone.js';
  */
 export type CommandCategory = 'admin' | 'filtered' | 'passthrough' | 'none';
 
-// Same lists as src/command-gate.ts on the host.
+// Kept in sync with src/command-gate.ts on the host; checked by src/test/command-gate-sync.test.ts.
 const ADMIN_COMMANDS = new Set(['/clear', '/compact', '/context', '/cost', '/files']);
 const FILTERED_COMMANDS = new Set(['/help', '/login', '/logout', '/doctor', '/config', '/remote-control']);
 
