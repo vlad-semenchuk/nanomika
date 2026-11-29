@@ -10,7 +10,7 @@ import Database from 'better-sqlite3';
 import fs from 'fs';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
-vi.mock('../../../container-runner.js', () => ({
+vi.mock('../../../container/runner.js', () => ({
   wakeContainer: vi.fn().mockResolvedValue(undefined),
   isContainerRunning: vi.fn().mockReturnValue(false),
   killContainer: vi.fn(),
@@ -31,7 +31,7 @@ import { initTestDb, closeDb } from '../../../db/connection.js';
 import { runMigrations } from '../../../db/migrations/index.js';
 import { createAgent } from '../../../db/agents.js';
 import { createSession } from '../../../db/sessions.js';
-import { initSessionFolder, inboundDbPath } from '../../../session-manager.js';
+import { initSessionFolder, inboundDbPath } from '../../../session/manager.js';
 import { dispatch } from '../../../cli/dispatch.js';
 // Side-effect import: registers the `destinations-add` / `destinations-remove` commands.
 import '../../../cli/resources/destinations.js';

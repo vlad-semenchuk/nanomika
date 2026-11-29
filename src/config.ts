@@ -18,6 +18,7 @@ const HOME_DIR = process.env.HOME || os.homedir();
 export const MOUNT_ALLOWLIST_PATH = path.join(HOME_DIR, '.config', 'nanomika', 'mount-allowlist.json');
 export const AGENTS_DIR = path.resolve(PROJECT_ROOT, 'agents');
 export const DATA_DIR = path.resolve(PROJECT_ROOT, 'data');
+export const CLI_SOCKET_PATH = path.join(DATA_DIR, 'ncl.sock');
 export const CENTRAL_DB_PATH = path.join(DATA_DIR, 'nanomika.db');
 export const SESSIONS_DIR = path.join(DATA_DIR, 'sessions');
 

@@ -14,7 +14,7 @@
  * VirtioFS does not propagate mmap coherency from host to guest, so a
  * WAL-mode inbound.db would leave this reader frozen on an early snapshot
  * and it would silently never see new host messages. See
- * src/session-manager.ts for the full set of cross-mount invariants and
+ * src/session/manager.ts for the full set of cross-mount invariants and
  * scripts/sanity-live-poll.ts for the empirical validation.
  */
 import { Database } from 'bun:sqlite';

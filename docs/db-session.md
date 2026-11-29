@@ -2,7 +2,7 @@
 
 Reference for the two SQLite files each session owns: `inbound.db` (host writes, container reads) and `outbound.db` (container writes, host reads). Start with [db.md](db.md) for the three-DB overview, the single-writer rule, and the cross-mount visibility constraints.
 
-Schemas live in `src/db/schema.ts` as the `INBOUND_SCHEMA` and `OUTBOUND_SCHEMA` constants. Both files are created by `ensureSchema()` in `src/db/session-db.ts`, called from `initSessionFolder()` in `src/session-manager.ts` when a new session folder is provisioned.
+Schemas live in `src/db/schema.ts` as the `INBOUND_SCHEMA` and `OUTBOUND_SCHEMA` constants. Both files are created by `ensureSchema()` in `src/db/session-db.ts`, called from `initSessionFolder()` in `src/session/manager.ts` when a new session folder is provisioned.
 
 ---
 
@@ -19,7 +19,7 @@ data/sessions/<agent_id>/<session_id>/
 
 One session = one folder = one pair of DBs. The whole session folder is mounted into the container at `/workspace`. The `agent_id` parent directory also holds per-agent state (`.claude-shared/`, mounted at `/home/node/.claude`) that is shared across every session of that agent.
 
-Path helpers in `src/session-manager.ts`: `sessionDir()`, `inboundDbPath()`, `outboundDbPath()`, `heartbeatPath()`.
+Path helpers in `src/session/manager.ts`: `sessionDir()`, `inboundDbPath()`, `outboundDbPath()`, `heartbeatPath()`.
 
 ---
 
@@ -55,7 +55,7 @@ CREATE INDEX idx_messages_in_series ON messages_in(series_id);
 
 Content shapes: see [api-details.md §Session DB Schema Details](api-details.md#session-db-schema-details).
 
-**Writers (host):** `insertMessage()` in `src/db/session-db.ts`; `insertTask()`, `insertRecurrence()` in `src/modules/scheduling/db.ts`. Each calls `nextEvenSeq()`.
+**Writers (host):** `insertMessage()` in `src/db/session-db.ts`; `insertTask()`, `insertRecurrence()` in `src/scheduling/tasks.ts`. Each calls `nextEvenSeq()`.
 **Reader (container):** `container/agent-runner/src/db/messages-in.ts` — polls `status='pending' AND (process_after IS NULL OR process_after <= now)`.
 
 ### 2.2 `delivered`
@@ -88,7 +88,7 @@ CREATE TABLE destinations (
 );
 ```
 
-Rewritten wholesale (DELETE + INSERT in a transaction, `replaceDestinations()` in `src/db/session-db.ts`) by `writeDestinations()` (`src/modules/agent-to-agent/write-destinations.ts`) on every container wake and on demand when wiring changes mid-session. The comment on the table in `src/db/schema.ts` is the canonical statement of the refresh semantics.
+Rewritten wholesale (DELETE + INSERT in a transaction, `replaceDestinations()` in `src/db/session-db.ts`) by `writeDestinations()` (`src/agent-to-agent/write-destinations.ts`) on every container wake and on demand when wiring changes mid-session. The comment on the table in `src/db/schema.ts` is the canonical statement of the refresh semantics.
 
 ### 2.4 `session_routing`
 
@@ -103,7 +103,7 @@ CREATE TABLE session_routing (
 );
 ```
 
-Written by `writeSessionRouting()` (`src/session-manager.ts`) on every container wake, derived from `sessions.messaging_group_id` + `sessions.thread_id`. Read in the container by `getSessionRouting()` (`container/agent-runner/src/db/session-routing.ts`).
+Written by `writeSessionRouting()` (`src/session/manager.ts`) on every container wake, derived from `sessions.messaging_group_id` + `sessions.thread_id`. Read in the container by `getSessionRouting()` (`container/agent-runner/src/db/session-routing.ts`).
 
 ---
 

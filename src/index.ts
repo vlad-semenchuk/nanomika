@@ -18,7 +18,7 @@ import {
   ensureAgentImagePresent,
   cleanupOrphans,
   PROXY_BIND_HOST,
-} from './container-runtime.js';
+} from './container/runtime.js';
 import { startActiveDeliveryPoll, startSweepDeliveryPoll, stopDeliveryPolls } from './delivery.js';
 import { startHostSweep, stopHostSweep } from './host-sweep.js';
 import { routeInbound } from './router.js';
@@ -30,11 +30,11 @@ import './channels/index.js';
 
 // CLI command barrel — populates the `ncl` registry before the CLI server
 // accepts connections.
-import './cli/commands/index.js';
+import './cli/resources/index.js';
 import { ensureSocketPathFits, startCliServer, stopCliServer } from './cli/socket-server.js';
 
 import type { ChannelAdapter, ChannelSetup } from './channels/adapter.js';
-import { initChannelAdapters, teardownChannelAdapters } from './channels/channel-registry.js';
+import { initChannelAdapters, teardownChannelAdapters } from './channels/registry.js';
 
 let credentialProxyServer: Server | undefined;
 

@@ -1,0 +1,442 @@
+/**
+ * Container Runner
+ * Spawns agent containers with session folder + agent folder mounts.
+ * The container runs the agent-runner which polls the session DB.
+ */
+import { ChildProcess, execFileSync, spawn } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+import {
+  CONTAINER_IMAGE,
+  CONTAINER_IMAGE_BASE,
+  CONTAINER_LABEL,
+  CREDENTIAL_PROXY_PORT,
+  SESSIONS_DIR,
+  TIMEZONE,
+} from '../config.js';
+import { assertValidPackage, materializeContainerJson } from './config.js';
+import { getContainerConfig } from '../db/container-configs.js';
+import { updateContainerConfigScalars } from '../db/container-configs.js';
+import {
+  CONTAINER_HOST_GATEWAY,
+  CONTAINER_RUNTIME_BIN,
+  hostGatewayArgs,
+  readonlyMountArgs,
+  stopContainer,
+} from './runtime.js';
+import { detectAuthMode } from '../credential-proxy.js';
+import { composeAgentClaudeMd } from './claude-md-compose.js';
+import { getAgent } from '../db/agents.js';
+import { initAgentFilesystem, resolveAgentFolderPath } from './agent-init.js';
+import { writeDestinations } from '../agent-to-agent/write-destinations.js';
+import { stopTypingRefresh } from '../typing.js';
+import { log } from '../log.js';
+import { validateAdditionalMounts } from '../mount-security.js';
+import {
+  heartbeatPath,
+  markContainerRunning,
+  markContainerStopped,
+  sessionDir,
+  writeSessionRouting,
+} from '../session/manager.js';
+import type { Agent, Session } from '../types.js';
+
+/** Active containers tracked by session ID. */
+const activeContainers = new Map<string, { process: ChildProcess; containerName: string }>();
+
+/**
+ * In-flight wake promises, keyed by session id. Deduplicates concurrent
+ * `wakeContainer` calls while the first spawn is still mid-setup (async
+ * buildContainerArgs, etc.) — otherwise a second
+ * wake in that window passes the `activeContainers.has` check and spawns
+ * a duplicate container against the same session directory, producing
+ * racy double-replies.
+ */
+const wakePromises = new Map<string, Promise<boolean>>();
+
+export function isContainerRunning(sessionId: string): boolean {
+  return activeContainers.has(sessionId);
+}
+
+/**
+ * Wake up a container for a session. If already running or mid-spawn, no-op
+ * (the in-flight wake promise is reused).
+ *
+ * The container runs the agent-runner which polls the session DB.
+ *
+ * Contract: never throws. Returns `true` on successful spawn, `false` on
+ * transient spawn failure (e.g. container runtime unavailable). Callers don't
+ * need to wrap — the inbound row stays pending and host-sweep retries on
+ * its next tick. Callers that care (e.g. the router's typing indicator)
+ * can branch on the boolean.
+ */
+export function wakeContainer(session: Session): Promise<boolean> {
+  if (activeContainers.has(session.id)) {
+    log.debug('Container already running', { sessionId: session.id });
+    return Promise.resolve(true);
+  }
+  const existing = wakePromises.get(session.id);
+  if (existing) {
+    log.debug('Container wake already in-flight — joining existing promise', { sessionId: session.id });
+    return existing;
+  }
+  const promise = spawnContainer(session)
+    .then(() => true)
+    .catch((err) => {
+      log.warn('wakeContainer failed — host-sweep will retry', { sessionId: session.id, err });
+      return false;
+    })
+    .finally(() => {
+      wakePromises.delete(session.id);
+    });
+  wakePromises.set(session.id, promise);
+  return promise;
+}
+
+async function spawnContainer(session: Session): Promise<void> {
+  const agent = getAgent(session.agent_id);
+  if (!agent) {
+    log.error('Agent not found', { agentId: session.agent_id });
+    return;
+  }
+
+  // Refresh the destination map and default reply routing so any admin
+  // changes take effect on wake.
+  writeDestinations(agent.id, session.id);
+  writeSessionRouting(agent.id, session.id);
+
+  // Materialize container.json from DB — writes fresh file and returns
+  // the config object, threaded through buildMounts
+  // and buildContainerArgs so we don't re-read.
+  const containerConfig = materializeContainerJson(agent.id);
+
+  const mounts = buildMounts(agent, session, containerConfig);
+  const containerName = `nanomika-${agent.folder}-${Date.now()}`;
+  const args = await buildContainerArgs(mounts, containerName, containerConfig);
+
+  log.info('Spawning container', { sessionId: session.id, agent: agent.name, containerName });
+
+  // Clear any orphan heartbeat from a previous container instance — the
+  // sweep's ceiling check treats a missing file as "fresh spawn, give grace"
+  // (host-sweep.ts line 87). Without this, the stale mtime can trigger an
+  // immediate kill before the new container touches the file itself.
+  fs.rmSync(heartbeatPath(agent.id, session.id), { force: true });
+
+  const container = spawn(CONTAINER_RUNTIME_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+
+  activeContainers.set(session.id, { process: container, containerName });
+  markContainerRunning(session.id);
+
+  // Log stderr
+  container.stderr?.on('data', (data) => {
+    for (const line of data.toString().trim().split('\n')) {
+      if (line) log.debug(line, { container: agent.folder });
+    }
+  });
+
+  // stdout is unused (all IO is via session DB)
+  container.stdout?.on('data', () => {});
+
+  // No host-side idle timeout. Stale/stuck detection is driven by the host
+  // sweep reading heartbeat mtime + processing_ack claim age + container_state
+  // (see src/host-sweep.ts). This avoids killing long-running legitimate work
+  // on a wall-clock timer.
+
+  container.on('close', (code) => {
+    activeContainers.delete(session.id);
+    markContainerStopped(session.id);
+    stopTypingRefresh(session.id);
+    log.info('Container exited', { sessionId: session.id, code, containerName });
+  });
+
+  container.on('error', (err) => {
+    activeContainers.delete(session.id);
+    markContainerStopped(session.id);
+    stopTypingRefresh(session.id);
+    log.error('Container spawn error', { sessionId: session.id, err });
+  });
+}
+
+/** Kill a container for a session. */
+export function killContainer(sessionId: string, reason: string, onExit?: () => void): void {
+  const entry = activeContainers.get(sessionId);
+  if (!entry) return;
+
+  if (onExit) {
+    entry.process.once('close', onExit);
+  }
+
+  log.info('Killing container', { sessionId, reason, containerName: entry.containerName });
+  try {
+    stopContainer(entry.containerName);
+  } catch {
+    entry.process.kill('SIGKILL');
+  }
+}
+
+interface VolumeMount {
+  hostPath: string;
+  containerPath: string;
+  readonly: boolean;
+}
+
+function buildMounts(
+  agent: Agent,
+  session: Session,
+  containerConfig: import('./config.js').ContainerConfig,
+): VolumeMount[] {
+  const projectRoot = process.cwd();
+
+  // Per-agent filesystem state lives forever after first creation. Init is
+  // idempotent: it only writes paths that don't already exist, so this call
+  // is a no-op for agents that have spawned before.
+  initAgentFilesystem(agent);
+
+  // Sync skill symlinks based on container.json selection before mounting.
+  const claudeDir = path.join(SESSIONS_DIR, agent.id, '.claude-shared');
+  syncSkillSymlinks(claudeDir, containerConfig);
+
+  // Compose CLAUDE.md fresh every spawn from the shared base, enabled skill
+  // fragments, and MCP server instructions. See `claude-md-compose.ts`.
+  composeAgentClaudeMd(agent);
+
+  const mounts: VolumeMount[] = [];
+  const sessDir = sessionDir(agent.id, session.id);
+  const agentDir = resolveAgentFolderPath(agent.folder);
+
+  // Session folder at /workspace (contains inbound.db, outbound.db, outbox/, .claude/)
+  mounts.push({ hostPath: sessDir, containerPath: '/workspace', readonly: false });
+
+  // Agent folder at /workspace/agent (RW for working files + CLAUDE.local.md)
+  mounts.push({ hostPath: agentDir, containerPath: '/workspace/agent', readonly: false });
+
+  // container.json — nested RO mount on top of RW agent dir so the agent
+  // can read its config but cannot modify it.
+  const containerJsonPath = path.join(agentDir, 'container.json');
+  if (fs.existsSync(containerJsonPath)) {
+    mounts.push({ hostPath: containerJsonPath, containerPath: '/workspace/agent/container.json', readonly: true });
+  }
+
+  // Composer-managed CLAUDE.md artifacts — nested RO mounts. These are
+  // regenerated from the shared base + fragments on every spawn; any
+  // agent-side writes would be clobbered, so enforce read-only. Only
+  // CLAUDE.local.md (per-agent memory) remains RW via the agent-dir mount.
+  // `.claude-shared.md` is a symlink whose target (`/app/CLAUDE.md`) is
+  // already RO-mounted, so writes through it fail regardless — no need for
+  // a nested mount there.
+  const composedClaudeMd = path.join(agentDir, 'CLAUDE.md');
+  if (fs.existsSync(composedClaudeMd)) {
+    mounts.push({ hostPath: composedClaudeMd, containerPath: '/workspace/agent/CLAUDE.md', readonly: true });
+  }
+  const fragmentsDir = path.join(agentDir, '.claude-fragments');
+  if (fs.existsSync(fragmentsDir)) {
+    mounts.push({ hostPath: fragmentsDir, containerPath: '/workspace/agent/.claude-fragments', readonly: true });
+  }
+
+  // Shared CLAUDE.md — read-only, imported by the composed entry point via
+  // the `.claude-shared.md` symlink inside the agent dir.
+  const sharedClaudeMd = path.join(process.cwd(), 'container', 'CLAUDE.md');
+  if (fs.existsSync(sharedClaudeMd)) {
+    mounts.push({ hostPath: sharedClaudeMd, containerPath: '/app/CLAUDE.md', readonly: true });
+  }
+
+  // Per-agent .claude-shared at /home/node/.claude (Claude state, settings,
+  // skill symlinks)
+  mounts.push({ hostPath: claudeDir, containerPath: '/home/node/.claude', readonly: false });
+
+  // Shared agent-runner source — read-only, same code for all agents.
+  const agentRunnerSrc = path.join(projectRoot, 'container', 'agent-runner', 'src');
+  mounts.push({ hostPath: agentRunnerSrc, containerPath: '/app/src', readonly: true });
+
+  // Shared skills — read-only, symlinks in .claude-shared/skills/ point here.
+  const skillsSrc = path.join(projectRoot, 'container', 'skills');
+  if (fs.existsSync(skillsSrc)) {
+    mounts.push({ hostPath: skillsSrc, containerPath: '/app/skills', readonly: true });
+  }
+
+  // Additional mounts from container config
+  if (containerConfig.additionalMounts && containerConfig.additionalMounts.length > 0) {
+    const validated = validateAdditionalMounts(containerConfig.additionalMounts, agent.name);
+    mounts.push(...validated);
+  }
+
+  return mounts;
+}
+
+/**
+ * Sync skill symlinks in .claude-shared/skills/ to match the container.json
+ * selection. Each symlink points to a container path (/app/skills/<name>)
+ * so it's dangling on the host but valid inside the container.
+ */
+function syncSkillSymlinks(claudeDir: string, containerConfig: import('./config.js').ContainerConfig): void {
+  const skillsDir = path.join(claudeDir, 'skills');
+  // claudeDir is writable by the container: never work inside a symlinked skills dir.
+  try {
+    const st = fs.lstatSync(skillsDir);
+    if (st.isSymbolicLink() || !st.isDirectory()) fs.rmSync(skillsDir, { force: true });
+  } catch {
+    // missing
+  }
+  fs.mkdirSync(skillsDir, { recursive: true });
+
+  // Determine desired skill set
+  const projectRoot = process.cwd();
+  const sharedSkillsDir = path.join(projectRoot, 'container', 'skills');
+  let desired: string[];
+  if (containerConfig.skills === 'all') {
+    // Recompute from shared dir — newly added skills appear automatically
+    desired = fs.existsSync(sharedSkillsDir)
+      ? fs.readdirSync(sharedSkillsDir).filter((e) => {
+          try {
+            return fs.statSync(path.join(sharedSkillsDir, e)).isDirectory();
+          } catch {
+            return false;
+          }
+        })
+      : [];
+  } else {
+    desired = containerConfig.skills;
+  }
+
+  const desiredSet = new Set(desired);
+
+  // Remove symlinks not in the desired set
+  for (const entry of fs.readdirSync(skillsDir)) {
+    const entryPath = path.join(skillsDir, entry);
+    let isSymlink = false;
+    try {
+      isSymlink = fs.lstatSync(entryPath).isSymbolicLink();
+    } catch {
+      continue;
+    }
+    if (isSymlink && !desiredSet.has(entry)) {
+      fs.unlinkSync(entryPath);
+    }
+  }
+
+  // Create symlinks for desired skills (container path targets)
+  for (const skill of desired) {
+    const linkPath = path.join(skillsDir, skill);
+    let exists = false;
+    try {
+      fs.lstatSync(linkPath);
+      exists = true;
+    } catch {
+      /* missing */
+    }
+    if (!exists) {
+      fs.symlinkSync(`/app/skills/${skill}`, linkPath);
+    }
+  }
+}
+
+async function buildContainerArgs(
+  mounts: VolumeMount[],
+  containerName: string,
+  containerConfig: import('./config.js').ContainerConfig,
+): Promise<string[]> {
+  const args: string[] = ['run', '--rm', '--name', containerName, '--label', CONTAINER_LABEL];
+
+  // Environment — only vars read by code we don't own.
+  // Everything NanoMika-specific is in container.json (read by runner at startup).
+  args.push('-e', `TZ=${TIMEZONE}`);
+
+  // Credential proxy — containers route Anthropic API calls through the
+  // host-side proxy (credential-proxy.ts), which injects the real key/token so
+  // secrets never enter the container. Channel credentials (e.g. Slack) are
+  // used host-side only.
+  args.push('-e', `ANTHROPIC_BASE_URL=http://${CONTAINER_HOST_GATEWAY}:${CREDENTIAL_PROXY_PORT}`);
+  // Mirror the host's auth method with a placeholder value.
+  //   API key mode: SDK sends x-api-key, proxy swaps in the real key.
+  //   OAuth mode:   SDK exchanges the placeholder token for a temp API key;
+  //                 the proxy injects the real OAuth token on that exchange.
+  if (detectAuthMode() === 'api-key') {
+    args.push('-e', 'ANTHROPIC_API_KEY=placeholder');
+  } else {
+    args.push('-e', 'CLAUDE_CODE_OAUTH_TOKEN=placeholder');
+  }
+  log.info('Credential proxy wired', { containerName });
+
+  // Host gateway
+  args.push(...hostGatewayArgs());
+
+  // User mapping
+  const hostUid = process.getuid?.();
+  const hostGid = process.getgid?.();
+  if (hostUid != null && hostUid !== 0 && hostUid !== 1000) {
+    args.push('--user', `${hostUid}:${hostGid}`);
+    args.push('-e', 'HOME=/home/node');
+  }
+
+  // Volume mounts
+  for (const mount of mounts) {
+    if (mount.readonly) {
+      args.push(...readonlyMountArgs(mount.hostPath, mount.containerPath));
+    } else {
+      args.push('-v', `${mount.hostPath}:${mount.containerPath}`);
+    }
+  }
+
+  // tini as PID 1 reaps Chromium zombies and forwards SIGTERM to bun, so
+  // in-flight outbound.db writes finish. Stated here so a per-agent image or
+  // a different image entrypoint still runs the same way.
+  args.push('--entrypoint', '/usr/bin/tini');
+
+  // Use per-agent image if one has been built, otherwise base image
+  const imageTag = containerConfig.imageTag || CONTAINER_IMAGE;
+  args.push(imageTag);
+
+  args.push('--', 'bun', 'run', '/app/src/index.ts');
+
+  return args;
+}
+
+/** Build a per-agent Docker image with custom packages. */
+export async function buildAgentImage(agentId: string): Promise<void> {
+  const agent = getAgent(agentId);
+  if (!agent) throw new Error('Agent not found');
+
+  const configRow = getContainerConfig(agent.id);
+  if (!configRow) throw new Error('Container config not found');
+  const aptPackages = JSON.parse(configRow.packages_apt) as string[];
+  const npmPackages = JSON.parse(configRow.packages_npm) as string[];
+  if (aptPackages.length === 0 && npmPackages.length === 0) {
+    throw new Error('No packages to install. Add one with `ncl agents config add-package` first.');
+  }
+  for (const p of aptPackages) assertValidPackage('apt', p);
+  for (const p of npmPackages) assertValidPackage('npm', p);
+
+  let dockerfile = `FROM ${CONTAINER_IMAGE}\nUSER root\n`;
+  if (aptPackages.length > 0) {
+    dockerfile += `RUN apt-get update && apt-get install -y ${aptPackages.join(' ')} && rm -rf /var/lib/apt/lists/*\n`;
+  }
+  if (npmPackages.length > 0) {
+    // pnpm skips build scripts unless packages are allowlisted. Append each
+    // to /root/.npmrc (base image sets it up for agent-browser) so packages
+    // with postinstall — e.g. playwright, puppeteer, native addons — don't
+    // install silently broken.
+    const allowlist = npmPackages.map((p) => `echo 'only-built-dependencies[]=${p}' >> /root/.npmrc`).join(' && ');
+    dockerfile += `RUN ${allowlist} && pnpm install -g ${npmPackages.join(' ')}\n`;
+  }
+  dockerfile += 'USER node\n';
+
+  const imageTag = `${CONTAINER_IMAGE_BASE}:${agentId}`;
+
+  log.info('Building per-agent image', { agentId, imageTag, apt: aptPackages, npm: npmPackages });
+
+  // Build from an empty temporary context so nothing on the host is sent to the build.
+  const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nanomika-build-'));
+  fs.writeFileSync(path.join(buildDir, 'Dockerfile'), dockerfile);
+  try {
+    execFileSync(CONTAINER_RUNTIME_BIN, ['build', '-t', imageTag, buildDir], { stdio: 'pipe', timeout: 900_000 });
+  } finally {
+    fs.rmSync(buildDir, { recursive: true, force: true });
+  }
+
+  // Store the image tag in the DB
+  updateContainerConfigScalars(agent.id, { image_tag: imageTag });
+
+  log.info('Per-agent image built', { agentId, imageTag });
+}

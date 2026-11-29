@@ -49,7 +49,7 @@ interface OutboundMessage {
 }
 ```
 
-Adapters register themselves with `registerChannelAdapter(name, { factory })` (`src/channels/channel-registry.ts`); the barrel `src/channels/index.ts` imports each channel module for that side effect. A factory returns `null` when its credentials are missing, and the channel is skipped.
+Adapters register themselves with `registerChannelAdapter(name, { factory })` (`src/channels/registry.ts`); the barrel `src/channels/index.ts` imports each channel module for that side effect. A factory returns `null` when its credentials are missing, and the channel is skipped.
 
 ### Channel implementations
 
@@ -102,7 +102,7 @@ Inbound attachments carrying base64 `data` are saved by the host to the session'
 { "action": "cancel_task", "taskId": "msg-1712345678-ab12cd" }
 ```
 
-System actions, dispatched by `DELIVERY_ACTIONS` in `src/delivery.ts`: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (`src/modules/scheduling/`), and `create_agent` (`src/modules/agent-to-agent/`).
+System actions, dispatched by `DELIVERY_ACTIONS` in `src/delivery.ts`: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (`src/scheduling/`), and `create_agent` (`src/agent-to-agent/`).
 
 ## Host Delivery Logic
 

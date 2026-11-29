@@ -22,12 +22,12 @@ import {
   outboundDbPath,
   readOutboxFiles,
   clearOutbox,
-} from '../session-manager.js';
+} from '../session/manager.js';
 import { getSession, findSession } from '../db/sessions.js';
 import type { InboundEvent } from '../channels/adapter.js';
 
 // Mock container runner to prevent actual Docker spawning
-vi.mock('../container-runner.js', () => ({
+vi.mock('../container/runner.js', () => ({
   wakeContainer: vi.fn().mockResolvedValue(undefined),
   isContainerRunning: vi.fn().mockReturnValue(false),
   killContainer: vi.fn(),
@@ -385,7 +385,7 @@ describe('router', () => {
 
   it('should route a message end-to-end', async () => {
     const { routeInbound } = await import('../router.js');
-    const { wakeContainer } = await import('../container-runner.js');
+    const { wakeContainer } = await import('../container/runner.js');
 
     const event: InboundEvent = {
       channelType: 'discord',
@@ -490,7 +490,7 @@ describe('router', () => {
 
   it('fans out to every matching agent, each in its own session', async () => {
     const { routeInbound } = await import('../router.js');
-    const { wakeContainer } = await import('../container-runner.js');
+    const { wakeContainer } = await import('../container/runner.js');
     (wakeContainer as unknown as ReturnType<typeof vi.fn>).mockClear();
 
     // Wire a second agent to the same messaging group.
@@ -530,7 +530,7 @@ describe('router', () => {
 
   it('accumulates without waking when engage fails + ignored_message_policy=accumulate', async () => {
     const { routeInbound } = await import('../router.js');
-    const { wakeContainer } = await import('../container-runner.js');
+    const { wakeContainer } = await import('../container/runner.js');
     (wakeContainer as unknown as ReturnType<typeof vi.fn>).mockClear();
 
     // Replace the seed row with a mention-only wiring whose accumulate
@@ -569,7 +569,7 @@ describe('router', () => {
 
   it('drops silently when engage fails + ignored_message_policy=drop', async () => {
     const { routeInbound } = await import('../router.js');
-    const { wakeContainer } = await import('../container-runner.js');
+    const { wakeContainer } = await import('../container/runner.js');
     (wakeContainer as unknown as ReturnType<typeof vi.fn>).mockClear();
 
     // drop is the default ignored-message policy
@@ -861,7 +861,7 @@ describe('agent-to-agent routing', () => {
   });
 
   it('A2A outbound lands in a session for the target agent', async () => {
-    const { routeAgentMessage } = await import('../modules/agent-to-agent/agent-route.js');
+    const { routeAgentMessage } = await import('../agent-to-agent/route.js');
 
     const { session: paSlackSession } = resolveSession('ag-pa', 'mg-slack', null, 'shared');
 
@@ -897,7 +897,7 @@ describe('agent-to-agent routing', () => {
     // PA has Slack session, then gets wired to Discord (newer session).
     // Researcher responds to PA. With the return-path fix, the reply
     // routes back to the Slack session (originator) not Discord (newest).
-    const { routeAgentMessage } = await import('../modules/agent-to-agent/agent-route.js');
+    const { routeAgentMessage } = await import('../agent-to-agent/route.js');
 
     const { session: paSlackSession } = resolveSession('ag-pa', 'mg-slack', null, 'shared');
 
@@ -943,7 +943,7 @@ describe('agent-to-agent routing', () => {
   it('BUG: A2A-only session gets null session_routing (#2332)', async () => {
     // Researcher only has an agent-shared session (no channel wiring).
     // writeSessionRouting writes nulls because messaging_group_id is null.
-    const { routeAgentMessage } = await import('../modules/agent-to-agent/agent-route.js');
+    const { routeAgentMessage } = await import('../agent-to-agent/route.js');
 
     const { session: paSession } = resolveSession('ag-pa', 'mg-slack', null, 'shared');
     await routeAgentMessage(

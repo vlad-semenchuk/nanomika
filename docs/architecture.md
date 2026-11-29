@@ -57,7 +57,7 @@ Channel adapters are responsible for:
 
 The channel adapter does NOT know about agent IDs or session IDs. It returns platform-level identifiers. The host maps those to the entity model.
 
-The interface is `ChannelAdapter` in `src/channels/adapter.ts`. Adapters self-register with `registerChannelAdapter()` (`src/channels/channel-registry.ts`) when imported from the barrel `src/channels/index.ts`. Only the local CLI channel (`src/channels/cli.ts`) is imported by default; to add another channel, see [writing-a-channel.md](writing-a-channel.md).
+The interface is `ChannelAdapter` in `src/channels/adapter.ts`. Adapters self-register with `registerChannelAdapter()` (`src/channels/registry.ts`) when imported from the barrel `src/channels/index.ts`. Only the local CLI channel (`src/channels/cli.ts`) is imported by default; to add another channel, see [writing-a-channel.md](writing-a-channel.md).
 
 The two-level ID scheme (channel ID + thread ID) gives flexibility. An adapter declares `supportsThreads`:
 
@@ -123,7 +123,7 @@ When a container spins up, the agent-runner immediately starts polling its inbou
 Media is not downloaded by the host. Instead:
 
 - A channel adapter either passes attachment URLs through, or includes the file bytes as base64 `data` on the attachment
-- When an attachment carries `data`, the host writes it to the session folder at `inbox/{messageId}/{filename}` and replaces `data` with a `localPath` before writing the `messages_in` row (`src/session-manager.ts`, with path-safety checks)
+- When an attachment carries `data`, the host writes it to the session folder at `inbox/{messageId}/{filename}` and replaces `data` with a `localPath` before writing the `messages_in` row (`src/session/manager.ts`, with path-safety checks)
 - The agent-runner lists attachments in the prompt text: saved files as `/workspace/inbox/{messageId}/{filename}`, others by URL. The agent uses tools (Read, Bash) to access them.
 
 ### Outbound
@@ -210,7 +210,7 @@ One-shot and recurring tasks use the same tables — no separate scheduler.
 
 **One-shot:** a `kind: 'task'` `messages_in` row with `process_after` and `recurrence = NULL`.
 
-**Recurring:** Same, plus a `recurrence` cron expression (evaluated in the configured timezone). Each host sweep, for every `completed` row that still has a `recurrence`, `src/modules/scheduling/recurrence.ts` inserts a new pending row with `process_after` set to the next cron occurrence after the current time, copies `series_id` forward, and clears `recurrence` on the original.
+**Recurring:** Same, plus a `recurrence` cron expression (evaluated in the configured timezone). Each host sweep, for every `completed` row that still has a `recurrence`, `src/scheduling/recurrence.ts` inserts a new pending row with `process_after` set to the next cron occurrence after the current time, copies `series_id` forward, and clears `recurrence` on the original.
 
 **Host sweep** (every 60s across all active sessions, `src/host-sweep.ts`):
 
@@ -261,7 +261,7 @@ Output `kind` determines how the host handles the row.
 { "text": "LGTM, merging now" }
 ```
 
-**`system`** — host action request. Host reads it, dispatches to the handler for `action` (`DELIVERY_ACTIONS` in `src/delivery.ts`), validates permissions, and executes. Registered actions: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (`src/modules/scheduling/actions.ts`), `create_agent` (`src/modules/agent-to-agent/create-agent.ts`).
+**`system`** — host action request. Host reads it, dispatches to the handler for `action` (`DELIVERY_ACTIONS` in `src/delivery.ts`), validates permissions, and executes. Registered actions: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (`src/scheduling/actions.ts`), `create_agent` (`src/agent-to-agent/create-agent.ts`).
 
 ```json
 {
@@ -277,7 +277,7 @@ Output `kind` determines how the host handles the row.
 
 Reactions and edits flow through messages_in/out — the DBs are the only IO boundary for the container. The agent uses MCP tools; the agent-runner translates tool calls into structured messages_out rows; the host delivers through the appropriate adapter.
 
-**Privilege and access:** Privilege is a user-level concept. `user_roles` records `owner` (global only — on first start the `cli:local` user is granted owner) and `admin` (global or scoped to a specific `agent_id`). Unprivileged access is gated by `agent_members`. There are no approval flows: a message from a non-member under `unknown_sender_policy = 'strict'` is dropped and recorded in `unregistered_senders` with reason `unknown_sender_strict`, and the owner admits the sender with `ncl members add`. See `src/modules/permissions/access.ts`.
+**Privilege and access:** Privilege is a user-level concept. `user_roles` records `owner` (global only — on first start the `cli:local` user is granted owner) and `admin` (global or scoped to a specific `agent_id`). Unprivileged access is gated by `agent_members`. There are no approval flows: a message from a non-member under `unknown_sender_policy = 'strict'` is dropped and recorded in `unregistered_senders` with reason `unknown_sender_strict`, and the owner admits the sender with `ncl members add`. See `src/permissions/access.ts`.
 
 **Editing a sent message:**
 
@@ -306,7 +306,7 @@ The adapter reads the `operation` / `type` field (if present) and does the right
 
 Sending a message to another agent uses the same routing fields as channel delivery. The agent-runner sets `channel_type: 'agent'` and `platform_id` to the target agent ID.
 
-From the sending agent's perspective, it's the same mechanism as sending to a chat — the agent addresses a named destination (`send_message` with `to`, or a `<message to="name">` block), and the agent-runner writes a messages_out row with different routing. The host reads it, checks `agent_destinations` to confirm this agent may message the target, resolves the target session, and writes a messages_in row to that session's DB (`src/modules/agent-to-agent/agent-route.ts`).
+From the sending agent's perspective, it's the same mechanism as sending to a chat — the agent addresses a named destination (`send_message` with `to`, or a `<message to="name">` block), and the agent-runner writes a messages_out row with different routing. The host reads it, checks `agent_destinations` to confirm this agent may message the target, resolves the target session, and writes a messages_in row to that session's DB (`src/agent-to-agent/route.ts`).
 
 ```json
 // messages_out routing fields
@@ -346,7 +346,7 @@ The receiving agent gets a normal chat message, attributed to the sending agent'
 
 **Session folder location:** Not in the agent folder. Separate directory: `data/sessions/{agent_id}/{session_id}/`. Each session folder contains `inbound.db`, `outbound.db`, `outbox/`, `inbox/` and the `.heartbeat` file. The Claude SDK's state lives per agent in `data/sessions/{agent_id}/.claude-shared/` (mounted at `/home/node/.claude`); the SDK session ID to resume is stored in the session's `outbound.db` (`session_state`).
 
-**Container mount structure** (`buildMounts()` in `src/container-runner.ts`):
+**Container mount structure** (`buildMounts()` in `src/container/runner.ts`):
 
 ```
 /workspace/                 ← mount: session folder (read-write)
@@ -366,9 +366,9 @@ The receiving agent gets a normal chat message, attributed to the sending agent'
 /app/CLAUDE.md              ← mount: container/CLAUDE.md (read-only)
 ```
 
-Plus any validated `additionalMounts` from the container config. The agent-runner runs the agent in `/workspace/agent/`. Only Docker is supported as the container runtime (`src/container-runtime.ts`).
+Plus any validated `additionalMounts` from the container config. The agent-runner runs the agent in `/workspace/agent/`. Only Docker is supported as the container runtime (`src/container/runtime.ts`).
 
-**Session DB concurrent access:** The host writes `inbound.db`, the agent-runner writes `outbound.db`. Each file has exactly one writer. Session DBs use `journal_mode=DELETE` (not WAL — WAL's memory-mapped `-shm` does not stay coherent across the container mount), and the host opens, writes and closes the DB on each operation. See the header of `src/session-manager.ts`.
+**Session DB concurrent access:** The host writes `inbound.db`, the agent-runner writes `outbound.db`. Each file has exactly one writer. Session DBs use `journal_mode=DELETE` (not WAL — WAL's memory-mapped `-shm` does not stay coherent across the container mount), and the host opens, writes and closes the DB on each operation. See the header of `src/session/manager.ts`.
 
 **Session management:** Host-managed. The host creates session folders and mounts them. The container only sees its own session folder.
 
@@ -393,7 +393,7 @@ NanoMika does not stream tokens to users. The agent-runner reads complete result
 
 Message editing is supported as an explicit operation (agent calls an `edit_message` tool), not as a streaming mechanism.
 
-Typing indicators: the host starts a typing refresh when it wakes a container for a session (`src/modules/typing/`), pauses it briefly after each delivered message, and stops it when the container exits.
+Typing indicators: the host starts a typing refresh when it wakes a container for a session (`src/typing.ts`), pauses it briefly after each delivered message, and stops it when the container exits.
 
 ### Message Batching
 
@@ -448,7 +448,7 @@ NanoMika is customized by changing its code. The code is structured so that:
 
 2. **Core blocks of functionality are in separate files.** Channel registration, message formatting, MCP tools, routing logic, container management — each in its own file. A change to how messages are formatted doesn't touch the file that handles container spawning.
 
-3. **The index file is thin.** `src/index.ts` wires things together (preflight, init DB, start adapters, start poll loops) but contains no business logic. Logic lives in purpose-specific modules (router, delivery, session-manager, host-sweep, `src/modules/*`).
+3. **The index file is thin.** `src/index.ts` wires things together (preflight, init DB, start adapters, start poll loops) but contains no business logic. Logic lives in purpose-specific modules (router, delivery, `src/session/`, host-sweep, `src/permissions/`, `src/scheduling/`, `src/agent-to-agent/`).
 
 4. **Don't over-split.** A simple change (e.g., adding a new message kind) shouldn't require edits across 5 files. Group related logic together.
 
@@ -498,11 +498,12 @@ src/db/
   messaging-groups.ts        ← CRUD for messaging_groups + messaging_group_agents
   sessions.ts                ← CRUD for sessions
   container-configs.ts       ← CRUD for container_configs
+  users.ts                   ← CRUD for users
+  permissions.ts             ← user_roles and agent_members: grants, role checks, membership
+  agent-destinations.ts      ← CRUD for agent_destinations
   dropped-messages.ts        ← audit log of dropped messages
   session-db.ts              ← inbound.db / outbound.db helpers
 ```
-
-Feature-owned tables have their CRUD next to the feature (e.g. `src/modules/permissions/db/`, `src/modules/agent-to-agent/db/`).
 
 **Principles:**
 
@@ -579,7 +580,7 @@ CREATE TABLE user_roles (
   granted_at      TEXT NOT NULL,
   PRIMARY KEY (user_id, role, agent_id)
 );
--- owner rows must have agent_id = NULL (enforced in src/modules/permissions/db/user-roles.ts)
+-- owner rows must have agent_id = NULL (enforced in src/db/permissions.ts)
 
 -- Membership (explicit non-privileged access; admin/owner imply membership)
 CREATE TABLE agent_members (

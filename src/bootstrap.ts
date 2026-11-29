@@ -23,10 +23,10 @@ import {
   getMessagingGroupAgentByPair,
   getMessagingGroupByPlatform,
 } from './db/messaging-groups.js';
-import { initAgentFilesystem } from './agent-init.js';
+import { initAgentFilesystem } from './container/agent-init.js';
 import { log } from './log.js';
-import { grantRole, hasAnyOwner } from './modules/permissions/db/user-roles.js';
-import { upsertUser } from './modules/permissions/db/users.js';
+import { grantRole, hasAnyOwner } from './db/permissions.js';
+import { upsertUser } from './db/users.js';
 import type { MessagingGroup } from './types.js';
 
 const CLI_CHANNEL = 'cli';

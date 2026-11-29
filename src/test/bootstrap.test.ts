@@ -19,7 +19,7 @@ import { closeDb, getDb, initTestDb } from '../db/connection.js';
 import { createAgent, getAllAgents } from '../db/agents.js';
 import { runMigrations } from '../db/migrations/index.js';
 import { getMessagingGroupAgents, getMessagingGroupByPlatform } from '../db/messaging-groups.js';
-import { getUser } from '../modules/permissions/db/users.js';
+import { getUser } from '../db/users.js';
 import type { UserRole } from '../types.js';
 
 function count(table: string): number {

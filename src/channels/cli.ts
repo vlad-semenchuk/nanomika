@@ -47,7 +47,7 @@ import path from 'path';
 import { DATA_DIR } from '../config.js';
 import { log } from '../log.js';
 import type { ChannelAdapter, ChannelSetup, DeliveryAddress, InboundEvent, OutboundMessage } from './adapter.js';
-import { registerChannelAdapter } from './channel-registry.js';
+import { registerChannelAdapter } from './registry.js';
 
 const PLATFORM_ID = 'local';
 const MAX_BACKLOG = 100;

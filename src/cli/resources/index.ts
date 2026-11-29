@@ -11,3 +11,7 @@ import './members.js';
 import './destinations.js';
 import './dropped-messages.js';
 import './sessions.js';
+import { registerResourceHelpCommands } from './help.js';
+
+// Help introspects the registry, so it registers after the resources above.
+registerResourceHelpCommands();

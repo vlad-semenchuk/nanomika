@@ -8,7 +8,7 @@ vi.mock('../../config.js', async () => {
 });
 
 import type { ChannelSetup } from '../../channels/adapter.js';
-import { getChannelAdapter, initChannelAdapters, teardownChannelAdapters } from '../../channels/channel-registry.js';
+import { getChannelAdapter, initChannelAdapters, teardownChannelAdapters } from '../../channels/registry.js';
 import { formatOutbound } from '../../channels/cli.js';
 
 describe('CLI outbound text', () => {

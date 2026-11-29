@@ -13,8 +13,8 @@ flowchart TB
     direction TB
     Bridge["Channel Adapters<br/>(src/channels/)"]
     Router["Router<br/>(src/router.ts)<br/>platformId + threadId -> messaging_group -> agent -> session"]
-    SessMgr["Session Manager<br/>(src/session-manager.ts)<br/>creates inbound.db + outbound.db"]
-    Runner["Container Runner<br/>(src/container-runner.ts)<br/>docker run"]
+    SessMgr["Session Manager<br/>(src/session/manager.ts)<br/>creates inbound.db + outbound.db"]
+    Runner["Container Runner<br/>(src/container/runner.ts)<br/>docker run"]
     Delivery["Delivery Poller<br/>(src/delivery.ts)<br/>1s active / 60s sweep"]
     Sweep["Host Sweep<br/>(src/host-sweep.ts)<br/>heartbeat, retry, recurrence"]
     Central[("Central DB<br/>data/nanomika.db<br/>agents<br/>messaging_groups<br/>messaging_group_agents<br/>sessions")]

@@ -318,7 +318,7 @@ Edit a previously sent message, or react to a message. `messageId` is the intege
 
 #### schedule_task
 
-Write a `messages_out` row with `kind: 'system'` and `action: 'schedule_task'`. `processAfter` accepts UTC or a naive local timestamp (interpreted in the container's `TZ`); `recurrence` is a cron expression evaluated in the same timezone. The host's scheduling module (`src/modules/scheduling/`) inserts the `task` row into `inbound.db`; the host sweep wakes the container when it is due and creates the next occurrence of recurring tasks.
+Write a `messages_out` row with `kind: 'system'` and `action: 'schedule_task'`. `processAfter` accepts UTC or a naive local timestamp (interpreted in the container's `TZ`); `recurrence` is a cron expression evaluated in the same timezone. The host's scheduling module (`src/scheduling/`) inserts the `task` row into `inbound.db`; the host sweep wakes the container when it is due and creates the next occurrence of recurring tasks.
 
 #### list_tasks
 
@@ -326,17 +326,17 @@ Read `inbound.db` directly: one row per `series_id` for `kind = 'task'` with sta
 
 #### cancel_task / pause_task / resume_task / update_task
 
-Each writes a `kind: 'system'` row (`action: 'cancel_task'` etc.); the host applies it to `inbound.db` (`src/modules/scheduling/db.ts`). `update_task` merges the supplied fields into the live row; an empty string clears `recurrence` or `script`. All four match by `(id = ? OR series_id = ?) AND kind = 'task'` on rows that are still live, so they reach the next occurrence of a recurring task even when the agent passes the original (now-completed) id.
+Each writes a `kind: 'system'` row (`action: 'cancel_task'` etc.); the host applies it to `inbound.db` (`src/scheduling/tasks.ts`). `update_task` merges the supplied fields into the live row; an empty string clears `recurrence` or `script`. All four match by `(id = ? OR series_id = ?) AND kind = 'task'` on rows that are still live, so they reach the next occurrence of a recurring task even when the agent passes the original (now-completed) id.
 
 #### create_agent
 
-Write a `kind: 'system'` row with `action: 'create_agent'`, `name` and `instructions`. The host's agent-to-agent module (`src/modules/agent-to-agent/create-agent.ts`) creates the agent and its folder, wires destinations in both directions, refreshes the parent's destinations, and notifies the parent with a chat message when done.
+Write a `kind: 'system'` row with `action: 'create_agent'`, `name` and `instructions`. The host's agent-to-agent module (`src/agent-to-agent/create-agent.ts`) creates the agent and its folder, wires destinations in both directions, refreshes the parent's destinations, and notifies the parent with a chat message when done.
 
 ### Media Handling
 
 #### Inbound (messages_in → agent prompt)
 
-The host saves inbound attachments that arrive as base64 data into the session's `inbox/{messageId}/` directory and replaces the data with a `localPath` (`src/session-manager.ts`). The formatter lists each attachment inline:
+The host saves inbound attachments that arrive as base64 data into the session's `inbox/{messageId}/` directory and replaces the data with a `localPath` (`src/session/manager.ts`). The formatter lists each attachment inline:
 
 ```
 [image: screenshot.png — saved to /workspace/inbox/msg-123/screenshot.png]

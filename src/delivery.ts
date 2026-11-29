@@ -21,18 +21,18 @@ import {
   markDeliveryFailed,
 } from './db/session-db.js';
 import { log } from './log.js';
-import { clearOutbox, openInboundDb, openOutboundDb, readOutboxFiles } from './session-manager.js';
-import { routeAgentMessage } from './modules/agent-to-agent/agent-route.js';
-import { handleCreateAgent } from './modules/agent-to-agent/create-agent.js';
+import { clearOutbox, openInboundDb, openOutboundDb, readOutboxFiles } from './session/manager.js';
+import { routeAgentMessage } from './agent-to-agent/route.js';
+import { handleCreateAgent } from './agent-to-agent/create-agent.js';
 import {
   handleCancelTask,
   handlePauseTask,
   handleResumeTask,
   handleScheduleTask,
   handleUpdateTask,
-} from './modules/scheduling/actions.js';
-import { pauseTypingRefreshAfterDelivery } from './modules/typing/index.js';
-import { getChannelAdapter } from './channels/channel-registry.js';
+} from './scheduling/actions.js';
+import { pauseTypingRefreshAfterDelivery } from './typing.js';
+import { getChannelAdapter } from './channels/registry.js';
 import type { Session } from './types.js';
 
 const ACTIVE_POLL_MS = 1000;
@@ -259,7 +259,7 @@ async function deliverMessage(
   }
 
   // Read file attachments from outbox if the content declares files.
-  // File I/O lives in session-manager.ts (symmetric with inbound
+  // File I/O lives in session/manager.ts (symmetric with inbound
   // extractAttachmentFiles) — delivery just hands buffers to the adapter.
   const files =
     Array.isArray(content.files) && content.files.length > 0

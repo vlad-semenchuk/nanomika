@@ -2,7 +2,7 @@
  * Tests for per-session inbound DB helpers.
  *
  * Task-specific DB tests (insertTask, cancel/pause/resume, updateTask,
- * insertRecurrence) live in `src/test/modules/scheduling/db.test.ts` with the
+ * insertRecurrence) live in `src/test/scheduling/tasks.test.ts` with the
  * rest of the scheduling module.
  */
 import fs from 'fs';

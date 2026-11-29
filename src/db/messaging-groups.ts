@@ -4,7 +4,7 @@ import {
   getDestinationByName,
   getDestinationByTarget,
   normalizeName,
-} from '../modules/agent-to-agent/db/agent-destinations.js';
+} from './agent-destinations.js';
 import { getDb } from './connection.js';
 
 // ── Messaging Groups ──
@@ -95,7 +95,7 @@ export function createMessagingGroupAgent(mga: MessagingGroupAgent): void {
   // ⚠️  DESTINATION PROJECTION NOTE: this function only writes the central
   // `agent_destinations` row. It does NOT project into any running
   // agent's session inbound.db (see top-of-file invariant in
-  // src/modules/agent-to-agent/db/agent-destinations.ts). In practice this
+  // src/db/agent-destinations.ts). In practice this
   // is fine because the only real callers are one-shot admin tools
   // (the `ncl` CLI) that run in a separate process from the host. Any already-
   // running container for `mga.agent_id` will keep serving the

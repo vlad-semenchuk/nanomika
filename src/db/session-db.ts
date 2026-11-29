@@ -3,7 +3,7 @@
  *
  * These are NOT the central app DB — they're the cross-mount SQLite files
  * shared between host and container. Callers own the connection lifecycle
- * (open-write-close per op). See session-manager.ts header for invariants.
+ * (open-write-close per op). See session/manager.ts header for invariants.
  */
 import Database from 'better-sqlite3';
 import fs from 'fs';
@@ -119,7 +119,7 @@ export function replaceDestinations(db: Database.Database, entries: DestinationR
  *
  * Exported so the scheduling task helpers can maintain the
  * host-writes-even-seq invariant without duplicating the logic. Not part of
- * the general public API — imported by `src/modules/scheduling/db.ts` only.
+ * the general public API — imported by `src/scheduling/tasks.ts` only.
  */
 export function nextEvenSeq(db: Database.Database): number {
   const maxSeq = (db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM messages_in').get() as { m: number }).m;

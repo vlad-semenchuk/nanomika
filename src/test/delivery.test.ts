@@ -14,7 +14,7 @@ import fs from 'fs';
 import { createRequire } from 'module';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-vi.mock('../container-runner.js', () => ({
+vi.mock('../container/runner.js', () => ({
   wakeContainer: vi.fn().mockResolvedValue(undefined),
   isContainerRunning: vi.fn().mockReturnValue(false),
   killContainer: vi.fn(),
@@ -24,10 +24,8 @@ vi.mock('../container-runner.js', () => ({
 // The channel registry resolves the adapter by channel type; tests install one
 // fake that stands in for every channel.
 const fake = vi.hoisted(() => ({ adapter: null as unknown }));
-vi.mock('../channels/channel-registry.js', async () => {
-  const actual = await vi.importActual<typeof import('../channels/channel-registry.js')>(
-    '../channels/channel-registry.js',
-  );
+vi.mock('../channels/registry.js', async () => {
+  const actual = await vi.importActual<typeof import('../channels/registry.js')>('../channels/registry.js');
   return { ...actual, getChannelAdapter: () => fake.adapter };
 });
 
@@ -47,7 +45,7 @@ import { runMigrations } from '../db/migrations/index.js';
 import { createAgent } from '../db/agents.js';
 import { createMessagingGroup } from '../db/messaging-groups.js';
 import { getDeliveredIds } from '../db/session-db.js';
-import { resolveSession, outboundDbPath, openInboundDb } from '../session-manager.js';
+import { resolveSession, outboundDbPath, openInboundDb } from '../session/manager.js';
 import { deliverSessionMessages } from '../delivery.js';
 import { sweepSessionOrWait } from '../host-sweep.js';
 

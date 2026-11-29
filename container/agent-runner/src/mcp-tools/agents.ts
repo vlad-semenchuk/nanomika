@@ -6,7 +6,7 @@
  * unified destinations namespace.
  *
  * create_agent is available to every agent. The host handles the request
- * in src/modules/agent-to-agent/create-agent.ts; the new agent is reachable
+ * in src/agent-to-agent/create-agent.ts; the new agent is reachable
  * only from the agent that created it.
  */
 import { writeMessageOut } from '../db/messages-out.js';

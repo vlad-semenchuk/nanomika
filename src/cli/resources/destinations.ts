@@ -1,19 +1,19 @@
 import { getDb } from '../../db/connection.js';
 import { getSessionsByAgent } from '../../db/sessions.js';
 import { log } from '../../log.js';
-import { writeDestinations } from '../../modules/agent-to-agent/write-destinations.js';
+import { writeDestinations } from '../../agent-to-agent/write-destinations.js';
 import { registerResource } from '../crud.js';
 
 /**
  * Project the agent's central `agent_destinations` rows into every active
- * session's `inbound.db`, the same projection container-runner.ts writes on
+ * session's `inbound.db`, the same projection container/runner.ts writes on
  * container wake.
  *
  * Called from both `add` and `remove` so the live container picks up the
  * change without waiting for the next spawn. Without this, send_message to
  * the new local_name silently drops with "unknown destination" until restart.
  * See the destination-projection invariant in
- * src/modules/agent-to-agent/db/agent-destinations.ts.
+ * src/db/agent-destinations.ts.
  */
 function projectDestinationsToSessions(agentId: string): void {
   for (const session of getSessionsByAgent(agentId)) {

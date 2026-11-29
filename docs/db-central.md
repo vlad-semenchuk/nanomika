@@ -2,7 +2,7 @@
 
 Complete reference for `data/nanomika.db`, the host-owned admin-plane database. Start with [db.md](db.md) for the three-DB overview, the map, and the cross-mount rules.
 
-Access layer: `src/db/` plus the module DB helpers under `src/modules/permissions/db/` and `src/modules/agent-to-agent/db/`. The schema is defined by the migration in `src/db/migrations/`; there is no separate schema file for the central DB.
+Access layer: `src/db/`. The schema is defined by the migration in `src/db/migrations/`; there is no separate schema file for the central DB.
 
 ---
 
@@ -23,8 +23,8 @@ CREATE TABLE agents (
 );
 ```
 
-- **Readers:** `src/session-manager.ts`, `src/delivery.ts`, `src/router.ts`
-- **Writers:** `src/db/agents.ts` (called from `src/bootstrap.ts`, the `create_agent` action in `src/modules/agent-to-agent/create-agent.ts`), `ncl agents`
+- **Readers:** `src/session/manager.ts`, `src/delivery.ts`, `src/router.ts`
+- **Writers:** `src/db/agents.ts` (called from `src/bootstrap.ts`, the `create_agent` action in `src/agent-to-agent/create-agent.ts`), `ncl agents`
 
 ### 1.2 `messaging_groups`
 
@@ -44,7 +44,7 @@ CREATE TABLE messaging_groups (
 ```
 
 - `unknown_sender_policy`: `strict` (drop and record) or `public` (allow). Chats the router auto-creates start as `strict`.
-- **Readers:** `src/router.ts`, `src/delivery.ts`, `src/session-manager.ts`
+- **Readers:** `src/router.ts`, `src/delivery.ts`, `src/session/manager.ts`
 - **Writers:** `src/db/messaging-groups.ts` (called from `src/bootstrap.ts`, router auto-create), `ncl messaging-groups`
 
 ### 1.3 `messaging_group_agents`
@@ -86,7 +86,7 @@ CREATE TABLE users (
 );
 ```
 
-- **Writers/readers:** `src/modules/permissions/db/users.ts` (sender resolution in `src/modules/permissions/index.ts`, `src/bootstrap.ts`), `ncl users`
+- **Writers/readers:** `src/db/users.ts` (sender resolution in `src/permissions/sender.ts`, `src/bootstrap.ts`), `ncl users`
 
 ### 1.5 `user_roles`
 
@@ -110,7 +110,7 @@ Invariants:
 - `role = 'admin'` → global (NULL) or scoped to one agent.
 - Admin @ A implies membership in A — no `agent_members` row required.
 
-Access layer: `src/modules/permissions/db/user-roles.ts`, `src/modules/permissions/access.ts`.
+Access layer: `src/db/permissions.ts`, `src/permissions/access.ts`.
 
 ### 1.6 `agent_members`
 
@@ -126,7 +126,7 @@ CREATE TABLE agent_members (
 );
 ```
 
-Access layer: `src/modules/permissions/db/agent-members.ts`, `ncl members`.
+Access layer: `src/db/permissions.ts`, `ncl members`.
 
 ### 1.7 `sessions`
 
@@ -147,7 +147,7 @@ CREATE INDEX idx_sessions_agent ON sessions(agent_id);
 CREATE INDEX idx_sessions_lookup     ON sessions(messaging_group_id, thread_id);
 ```
 
-- **Resolved by:** `resolveSession()` in `src/session-manager.ts`.
+- **Resolved by:** `resolveSession()` in `src/session/manager.ts`.
 - Creating a session also provisions the session folder and both session DBs via `initSessionFolder()` — see [db-session.md](db-session.md).
 
 ### 1.8 `agent_destinations`
@@ -166,9 +166,9 @@ CREATE TABLE agent_destinations (
 CREATE INDEX idx_agent_dest_target ON agent_destinations(target_type, target_id);
 ```
 
-**Projection invariant (load-bearing).** The central table is the source of truth, but each running container reads from a projection in its own `inbound.db` (see [db-session.md §2.3](db-session.md#23-destinations)). Any code that mutates `agent_destinations` while a container is running must also call `writeDestinations()` (`src/modules/agent-to-agent/write-destinations.ts`) or the container will reject sends with stale data. Known call sites: container spawn in `src/container-runner.ts`, the `create_agent` action in `src/modules/agent-to-agent/create-agent.ts`, and `ncl destinations add/remove` (`src/cli/resources/destinations.ts`). `createMessagingGroupAgent()` in `src/db/messaging-groups.ts` writes the central row only; a running container picks it up on its next wake.
+**Projection invariant (load-bearing).** The central table is the source of truth, but each running container reads from a projection in its own `inbound.db` (see [db-session.md §2.3](db-session.md#23-destinations)). Any code that mutates `agent_destinations` while a container is running must also call `writeDestinations()` (`src/agent-to-agent/write-destinations.ts`) or the container will reject sends with stale data. Known call sites: container spawn in `src/container/runner.ts`, the `create_agent` action in `src/agent-to-agent/create-agent.ts`, and `ncl destinations add/remove` (`src/cli/resources/destinations.ts`). `createMessagingGroupAgent()` in `src/db/messaging-groups.ts` writes the central row only; a running container picks it up on its next wake.
 
-Access layer: `src/modules/agent-to-agent/db/agent-destinations.ts`.
+Access layer: `src/db/agent-destinations.ts`.
 
 ### 1.9 `unregistered_senders`
 
@@ -191,7 +191,7 @@ CREATE TABLE unregistered_senders (
 CREATE INDEX idx_unregistered_senders_last_seen ON unregistered_senders(last_seen);
 ```
 
-Writer: `recordDroppedMessage()` in `src/db/dropped-messages.ts`, called from `src/router.ts` and `src/modules/permissions/index.ts`. On conflict, bumps `message_count` + `last_seen`. Read with `ncl dropped-messages list`.
+Writer: `recordDroppedMessage()` in `src/db/dropped-messages.ts`, called from `src/router.ts` and `src/permissions/sender.ts`. On conflict, bumps `message_count` + `last_seen`. Read with `ncl dropped-messages list`.
 
 ### 1.10 `schema_version`
 
@@ -208,7 +208,7 @@ CREATE UNIQUE INDEX idx_schema_version_name ON schema_version(name);
 
 ### 1.11 `container_configs`
 
-Per-agent container runtime config. Source of truth for model, packages, MCP servers, mounts, etc. Materialized to `agents/<folder>/container.json` at spawn time by `materializeContainerJson()` in `src/container-config.ts`.
+Per-agent container runtime config. Source of truth for model, packages, MCP servers, mounts, etc. Materialized to `agents/<folder>/container.json` at spawn time by `materializeContainerJson()` in `src/container/config.ts`.
 
 ```sql
 CREATE TABLE container_configs (
@@ -227,8 +227,8 @@ CREATE TABLE container_configs (
 );
 ```
 
-- **Readers:** `src/container-config.ts`, `src/container-runner.ts`, `src/claude-md-compose.ts`
-- **Writers:** `src/db/container-configs.ts` (called from `src/agent-init.ts`, `src/container-runner.ts`, and `ncl agents config ...` in `src/cli/resources/agents.ts`)
+- **Readers:** `src/container/config.ts`, `src/container/runner.ts`, `src/container/claude-md-compose.ts`
+- **Writers:** `src/db/container-configs.ts` (called from `src/container/agent-init.ts`, `src/container/runner.ts`, and `ncl agents config ...` in `src/cli/resources/agents.ts`)
 
 ---
 

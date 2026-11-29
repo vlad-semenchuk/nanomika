@@ -49,30 +49,31 @@ For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/index.ts`                                           | Entry point: startup checks, DB + migrations, first-start bootstrap, credential proxy, channel adapters, delivery polls, sweep, shutdown |
 | `src/bootstrap.ts`                                       | First start: creates the first agent, the `cli:local` owner and their wiring                                                             |
-| `src/router.ts`                                          | Inbound routing: messaging group → agent → session → `inbound.db` → wake                                                           |
+| `src/router.ts`                                          | Inbound routing: messaging group → agent → session → `inbound.db` → wake                                                                 |
 | `src/delivery.ts`                                        | Polls `outbound.db`, delivers via adapter, handles system actions (scheduling, agent creation)                                           |
 | `src/host-sweep.ts`                                      | 60s sweep: `processing_ack` sync, stale detection, due-message wake, recurrence                                                          |
-| `src/session-manager.ts`                                 | Resolves sessions; opens `inbound.db` / `outbound.db`; manages heartbeat path                                                            |
-| `src/container-runner.ts`                                | Builds mounts and `docker run` arguments, spawns and kills per-session containers                                                        |
-| `src/container-runtime.ts`                               | Docker checks (runtime running, image present), host gateway, orphan cleanup                                                             |
+| `src/session/manager.ts`, `src/session/attachments.ts`   | Resolves sessions; opens `inbound.db` / `outbound.db`; manages heartbeat path; attachment naming and safety                              |
+| `src/container/runner.ts`                                | Builds mounts and `docker run` arguments, spawns and kills per-session containers                                                        |
+| `src/container/runtime.ts`                               | Docker checks (runtime running, image present), host gateway, orphan cleanup                                                             |
 | `src/credential-proxy.ts`                                | Host HTTP proxy that adds the real Anthropic credential to container requests                                                            |
 | `src/command-gate.ts`                                    | Router-side slash-command gate — checks `user_roles` for admin commands                                                                  |
-| `src/agent-init.ts`                                      | Per-agent filesystem scaffold                                                                                                      |
-| `src/claude-md-compose.ts`                               | Composes the `CLAUDE.md` an agent sees from `container/CLAUDE.md` and the MCP tool fragments                                                   |
-| `src/container-config.ts`, `src/db/container-configs.ts` | Per-agent container config: DB rows, materialized to `agents/<folder>/container.json` at spawn                                           |
-| `src/container-restart.ts`                               | Kill + on-wake respawn for agent containers                                                                                        |
+| `src/container/agent-init.ts`                            | Per-agent filesystem scaffold, agent folder name validation                                                                              |
+| `src/container/claude-md-compose.ts`                     | Composes the `CLAUDE.md` an agent sees from `container/CLAUDE.md` and the MCP tool fragments                                             |
+| `src/container/config.ts`, `src/db/container-configs.ts` | Per-agent container config: DB rows, materialized to `agents/<folder>/container.json` at spawn                                           |
+| `src/container/restart.ts`                               | Kill + on-wake respawn for agent containers                                                                                              |
 | `src/channels/`                                          | Channel adapters (`cli.ts`), the registry                                                                                                |
 | `src/cli/`                                               | The `ncl` admin CLI: socket server, dispatcher, resources                                                                                |
-| `src/db/`                                                | DB layer and migrations                                                                                                                  |
-| `src/modules/permissions/`                               | Sender resolution and the membership access gate                                                                                         |
-| `src/modules/agent-to-agent/`                            | Agent destinations, agent-to-agent routing, `create_agent`                                                                               |
-| `src/modules/scheduling/`                                | Scheduled tasks and recurrence                                                                                                           |
-| `src/modules/mount-security/`                            | Validates extra mounts against `~/.config/nanomika/mount-allowlist.json`                                                                 |
-| `container/agent-runner/src/`                            | Agent-runner: poll loop, formatter, Claude provider, MCP tools, destinations                                                        |
+| `src/db/`                                                | DB layer and migrations, including users, roles, members and destinations                                                                |
+| `src/permissions/`                                       | Sender resolution (`sender.ts`) and the membership access gate (`access.ts`)                                                             |
+| `src/agent-to-agent/`                                    | Agent destinations, agent-to-agent routing, `create_agent`                                                                               |
+| `src/scheduling/`                                        | Scheduled tasks and recurrence                                                                                                           |
+| `src/mount-security.ts`                                  | Validates extra mounts against `~/.config/nanomika/mount-allowlist.json`                                                                 |
+| `src/typing.ts`                                          | Typing indicator refresh while a container works on a session                                                                            |
+| `container/agent-runner/src/`                            | Agent-runner: poll loop, formatter, Claude provider, MCP tools, destinations                                                             |
 | `container/skills/`                                      | Skills mounted into every agent session (`welcome`, `agent-browser`)                                                                     |
 | `container/CLAUDE.md`                                    | Base instructions shared by every agent                                                                                                  |
 | `scripts/chat.ts`                                        | The `pnpm run chat` terminal client                                                                                                      |
-| `agents/<folder>/`                                       | Per-agent files (`CLAUDE.local.md`, skills, working files). Not committed.                                                         |
+| `agents/<folder>/`                                       | Per-agent files (`CLAUDE.local.md`, skills, working files). Not committed.                                                               |
 
 ## Channels
 
@@ -112,7 +113,7 @@ Per-agent container config (model, effort, packages, MCP servers, mounts) lives 
 
 Agents cannot change their own config; the owner does it from the host.
 
-Key files: `src/db/container-configs.ts`, `src/container-config.ts`, `src/cli/resources/agents.ts`.
+Key files: `src/db/container-configs.ts`, `src/container/config.ts`, `src/cli/resources/agents.ts`.
 
 ## Container Restart
 
@@ -120,7 +121,7 @@ Key files: `src/db/container-configs.ts`, `src/container-config.ts`, `src/cli/re
 
 The `on_wake` column on `messages_in` ensures wake messages are only picked up by a fresh container's first poll. This prevents a dying container (still in its SIGTERM grace period) from taking the message.
 
-Key files: `src/container-restart.ts`, `src/container-runner.ts` (`killContainer`, `buildAgentImage`), `container/agent-runner/src/db/messages-in.ts` (`getPendingMessages`).
+Key files: `src/container/restart.ts`, `src/container/runner.ts` (`killContainer`, `buildAgentImage`), `container/agent-runner/src/db/messages-in.ts` (`getPendingMessages`).
 
 ## Secrets and the credential proxy
 
@@ -215,7 +216,7 @@ The agent container runs on **Bun**; the host runs on **Node** (pnpm). They comm
 - **Writing a new named-param SQL insert/update in the container** → use `$name` in both SQL and JS keys: `.run({ $id: msg.id })`. `bun:sqlite` does not auto-strip the prefix the way `better-sqlite3` does on the host. Positional `?` params work normally.
 - **Adding a test in `container/agent-runner/src/`** → import from `bun:test`, not `vitest`. Vitest runs on Node and can't load `bun:sqlite`. `vitest.config.ts` excludes this tree.
 - **Adding a Node CLI the agent invokes at runtime** (like `agent-browser`, `claude-code`) → put it in the Dockerfile's pnpm global-install block, pinned to an exact version via a new `ARG`. Don't use `bun install -g` — that bypasses the pnpm supply-chain policy.
-- **Changing the Dockerfile entrypoint or the spawn command** (`buildContainerArgs` in `src/container-runner.ts`) → keep tini as PID 1 with bun as its direct child, so signals forward cleanly. The image has no `/app/dist`; don't reintroduce a tsc build step.
+- **Changing the Dockerfile entrypoint or the spawn command** (`buildContainerArgs` in `src/container/runner.ts`) → keep tini as PID 1 with bun as its direct child, so signals forward cleanly. The image has no `/app/dist`; don't reintroduce a tsc build step.
 - **Changing session-DB pragmas** (`container/agent-runner/src/db/connection.ts`) → `journal_mode=DELETE` is load-bearing for cross-mount visibility. Read the comment block at the top of the file first.
 
 ## CJK font support

@@ -1,0 +1,227 @@
+/**
+ * Tests for the channel adapter registry and integration with host.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import Database from 'better-sqlite3';
+import fs from 'fs';
+
+import type { ChannelAdapter, ChannelSetup, InboundMessage, OutboundMessage } from '../../channels/adapter.js';
+
+// Mock container runner
+vi.mock('../../container/runner.js', () => ({
+  wakeContainer: vi.fn().mockResolvedValue(undefined),
+  isContainerRunning: vi.fn().mockReturnValue(false),
+  killContainer: vi.fn(),
+}));
+
+// Override DATA_DIR for tests
+vi.mock('../../config.js', async () => {
+  const actual = await vi.importActual('../../config.js');
+  return {
+    ...actual,
+    DATA_DIR: '/tmp/nanomika-test-channels',
+    SESSIONS_DIR: '/tmp/nanomika-test-channels' + '/sessions',
+  };
+});
+
+const TEST_DIR = '/tmp/nanomika-test-channels';
+
+function now() {
+  return new Date().toISOString();
+}
+
+/** Create a mock ChannelAdapter for testing. */
+function createMockAdapter(
+  channelType: string,
+): ChannelAdapter & { delivered: OutboundMessage[]; inbound: InboundMessage[] } {
+  const delivered: OutboundMessage[] = [];
+  const inbound: InboundMessage[] = [];
+
+  return {
+    name: channelType,
+    channelType,
+    supportsThreads: false,
+    delivered,
+    inbound,
+
+    async setup(_config: ChannelSetup) {},
+
+    async teardown() {},
+
+    async deliver(
+      _platformId: string,
+      _threadId: string | null,
+      message: OutboundMessage,
+    ): Promise<string | undefined> {
+      delivered.push(message);
+      return undefined;
+    },
+
+    async setTyping() {},
+  };
+}
+
+describe('channel registry', () => {
+  // Import fresh modules for each test to avoid registry pollution
+  beforeEach(async () => {
+    if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
+    fs.mkdirSync(TEST_DIR, { recursive: true });
+  });
+
+  afterEach(() => {
+    if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
+  });
+
+  it('should register and retrieve channel adapters', async () => {
+    const { registerChannelAdapter, initChannelAdapters, getChannelAdapter } =
+      await import('../../channels/registry.js');
+
+    registerChannelAdapter('test-channel', {
+      factory: () => createMockAdapter('test'),
+    });
+    await initChannelAdapters(() => ({ onInbound: () => {}, onInboundEvent: () => {} }));
+
+    expect(getChannelAdapter('test')?.name).toBe('test');
+  });
+
+  it('should skip adapters that return null (missing credentials)', async () => {
+    const { registerChannelAdapter, initChannelAdapters, getChannelAdapter } =
+      await import('../../channels/registry.js');
+
+    registerChannelAdapter('no-creds', {
+      factory: () => null,
+    });
+
+    await initChannelAdapters(() => ({
+      onInbound: () => {},
+      onInboundEvent: () => {},
+    }));
+
+    // Should not have any active adapters for channels with null factory returns
+    expect(getChannelAdapter('no-creds')).toBeUndefined();
+  });
+
+  it('fails startup when no adapter starts', async () => {
+    vi.resetModules();
+    const { registerChannelAdapter, initChannelAdapters } = await import('../../channels/registry.js');
+    registerChannelAdapter('broken', {
+      factory: () => ({
+        ...createMockAdapter('broken'),
+        async setup() {
+          throw new Error('EACCES: cannot listen');
+        },
+      }),
+    });
+    const setup = () => ({
+      onInbound: () => {},
+      onInboundEvent: () => {},
+    });
+    await expect(initChannelAdapters(setup)).rejects.toThrow('No channel adapter started');
+  });
+});
+
+describe('channel + router integration', () => {
+  beforeEach(async () => {
+    if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
+    fs.mkdirSync(TEST_DIR, { recursive: true });
+
+    const { initTestDb } = await import('../../db/connection.js');
+    const { runMigrations } = await import('../../db/migrations/index.js');
+    const { createAgent } = await import('../../db/agents.js');
+    const { createMessagingGroup, createMessagingGroupAgent } = await import('../../db/messaging-groups.js');
+    const db = initTestDb();
+    runMigrations(db);
+
+    createAgent({
+      id: 'ag-1',
+      name: 'Test Agent',
+      folder: 'test-agent',
+      created_at: now(),
+    });
+    createMessagingGroup({
+      id: 'mg-1',
+      channel_type: 'mock',
+      platform_id: 'chan-100',
+      name: 'Test Channel',
+      is_group: 1,
+      unknown_sender_policy: 'public',
+      created_at: now(),
+    });
+    createMessagingGroupAgent({
+      id: 'mga-1',
+      messaging_group_id: 'mg-1',
+      agent_id: 'ag-1',
+      engage_mode: 'pattern',
+      engage_pattern: '.',
+      sender_scope: 'all',
+      ignored_message_policy: 'drop',
+      session_mode: 'shared',
+      priority: 0,
+      created_at: now(),
+    });
+  });
+
+  afterEach(async () => {
+    const { closeDb } = await import('../../db/connection.js');
+    closeDb();
+    if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
+  });
+
+  it('should route inbound message from adapter to session DB', async () => {
+    const { routeInbound } = await import('../../router.js');
+    const { findSession } = await import('../../db/sessions.js');
+    const { inboundDbPath } = await import('../../session/manager.js');
+
+    // Simulate what the adapter bridge does: stringify content, call routeInbound
+    const inboundContent = { sender: 'TestUser', senderId: 'u1', text: 'Hello from adapter', isFromMe: false };
+
+    await routeInbound({
+      channelType: 'mock',
+      platformId: 'chan-100',
+      threadId: null,
+      message: {
+        id: 'msg-adapter-1',
+        kind: 'chat',
+        content: JSON.stringify(inboundContent),
+        timestamp: now(),
+      },
+    });
+
+    // Verify session was created and message written
+    const session = findSession('mg-1', null);
+    expect(session).toBeDefined();
+
+    const dbPath = inboundDbPath('ag-1', session!.id);
+    const db = new Database(dbPath);
+    const rows = db.prepare('SELECT * FROM messages_in').all() as Array<{ id: string; content: string }>;
+    db.close();
+
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0].content).text).toBe('Hello from adapter');
+  });
+
+  it('should deliver outbound message through the registered adapter', async () => {
+    const { getChannelAdapter, registerChannelAdapter, initChannelAdapters } =
+      await import('../../channels/registry.js');
+
+    // Register and init a mock adapter
+    const mockAdapter = createMockAdapter('mock');
+    registerChannelAdapter('mock-delivery', {
+      factory: () => mockAdapter,
+    });
+
+    await initChannelAdapters(() => ({
+      onInbound: () => {},
+      onInboundEvent: () => {},
+    }));
+
+    // Simulate delivery
+    const adapter = getChannelAdapter('mock');
+    if (adapter) {
+      await adapter.deliver('chan-100', null, { kind: 'chat', content: { text: 'Agent response' } });
+    }
+
+    expect(mockAdapter.delivered).toHaveLength(1);
+    expect((mockAdapter.delivered[0].content as { text: string }).text).toBe('Agent response');
+  });
+});

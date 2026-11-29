@@ -10,10 +10,10 @@
 import fs from 'fs';
 import net from 'net';
 
+import { CLI_SOCKET_PATH } from '../config.js';
 import { log } from '../log.js';
 import { dispatch } from './dispatch.js';
 import type { RequestFrame, ResponseFrame } from './frame.js';
-import { DEFAULT_SOCKET_PATH } from './socket-client.js';
 
 let server: net.Server | null = null;
 
@@ -25,7 +25,7 @@ const MAX_SOCKET_PATH_BYTES = process.platform === 'darwin' ? 103 : 107;
  * Unix socket. Without this, listen() fails with a misleading EADDRINUSE.
  * `data/cli.sock` has the same length, so one check covers both sockets.
  */
-export function ensureSocketPathFits(socketPath: string = DEFAULT_SOCKET_PATH): void {
+export function ensureSocketPathFits(socketPath: string = CLI_SOCKET_PATH): void {
   const bytes = Buffer.byteLength(socketPath);
   if (bytes <= MAX_SOCKET_PATH_BYTES) return;
   console.error(`\nFATAL: the socket path is too long (${bytes} bytes, limit ${MAX_SOCKET_PATH_BYTES}):`);
@@ -34,7 +34,7 @@ export function ensureSocketPathFits(socketPath: string = DEFAULT_SOCKET_PATH): 
   throw new Error(`Socket path too long (${bytes} > ${MAX_SOCKET_PATH_BYTES} bytes): ${socketPath}`);
 }
 
-export async function startCliServer(socketPath: string = DEFAULT_SOCKET_PATH): Promise<void> {
+export async function startCliServer(socketPath: string = CLI_SOCKET_PATH): Promise<void> {
   // Stale-socket cleanup — a previous run that crashed may have left the
   // file behind, and net.createServer refuses to bind to an existing path.
   try {

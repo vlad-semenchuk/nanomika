@@ -29,7 +29,7 @@ import http from 'http';
 
 import { log } from '../log.js';
 import type { ChannelAdapter, ChannelSetup, OutboundMessage } from './adapter.js';
-import { registerChannelAdapter } from './channel-registry.js';
+import { registerChannelAdapter } from './registry.js';
 
 const PORT = 3080;
 

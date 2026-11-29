@@ -43,9 +43,9 @@ import {
   type ContainerState,
 } from './db/session-db.js';
 import { log } from './log.js';
-import { handleRecurrence } from './modules/scheduling/recurrence.js';
-import { openInboundDb, openOutboundDb, openOutboundDbRw, inboundDbPath, heartbeatPath } from './session-manager.js';
-import { isContainerRunning, killContainer, wakeContainer } from './container-runner.js';
+import { handleRecurrence } from './scheduling/recurrence.js';
+import { openInboundDb, openOutboundDb, openOutboundDbRw, inboundDbPath, heartbeatPath } from './session/manager.js';
+import { isContainerRunning, killContainer, wakeContainer } from './container/runner.js';
 import type { Session } from './types.js';
 
 /**

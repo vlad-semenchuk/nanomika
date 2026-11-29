@@ -1,0 +1,158 @@
+/**
+ * CLAUDE.md composition for agents.
+ *
+ * Replaces the per-agent "written once at init, owned by the agent" pattern
+ * with a host-regenerated entry point that imports:
+ *   - a shared base (`container/CLAUDE.md` mounted RO at `/app/CLAUDE.md`)
+ *   - optional per-skill fragments (skills that ship `instructions.md`)
+ *   - optional per-MCP-server fragments (inline `instructions` field in
+ *     `container.json`)
+ *   - per-agent agent memory (`CLAUDE.local.md`, auto-loaded by Claude Code)
+ *
+ * Runs on every spawn from `container/runner.buildMounts()`. Deterministic —
+ * same inputs produce the same CLAUDE.md, and stale fragments are pruned.
+ */
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+
+import { resolveAgentFolderPath } from './agent-init.js';
+import type { McpServerConfig } from './config.js';
+import { getContainerConfig } from '../db/container-configs.js';
+import type { Agent } from '../types.js';
+
+// Symlink targets are container paths — dangling on host (hence the readlink
+// dance instead of existsSync), valid inside the container via RO mounts.
+const SHARED_CLAUDE_MD_CONTAINER_PATH = '/app/CLAUDE.md';
+const SHARED_SKILLS_CONTAINER_BASE = '/app/skills';
+const SHARED_MCP_TOOLS_CONTAINER_BASE = '/app/src/mcp-tools';
+
+// Host-side source paths used to discover fragment sources at compose time.
+// Resolved at call time (process.cwd() = project root) so tests can swap cwd.
+const MCP_TOOLS_HOST_SUBPATH = path.join('container', 'agent-runner', 'src', 'mcp-tools');
+
+const COMPOSED_HEADER = '<!-- Composed at spawn — do not edit. Edit CLAUDE.local.md for per-agent content. -->';
+
+/**
+ * Regenerate `agents/<folder>/CLAUDE.md` from the shared base, enabled skill
+ * fragments, and MCP server fragments declared in `container.json`. Creates
+ * an empty `CLAUDE.local.md` if missing.
+ */
+export function composeAgentClaudeMd(agent: Agent): void {
+  const agentDir = resolveAgentFolderPath(agent.folder);
+  if (!fs.existsSync(agentDir)) {
+    fs.mkdirSync(agentDir, { recursive: true });
+  }
+
+  const sharedLink = path.join(agentDir, '.claude-shared.md');
+  syncSymlink(sharedLink, SHARED_CLAUDE_MD_CONTAINER_PATH);
+
+  const fragmentsDir = path.join(agentDir, '.claude-fragments');
+  if (!fs.existsSync(fragmentsDir)) {
+    fs.mkdirSync(fragmentsDir, { recursive: true });
+  }
+
+  // Desired fragment set.
+  const configRow = getContainerConfig(agent.id);
+  const mcpServers: Record<string, McpServerConfig> = configRow
+    ? (JSON.parse(configRow.mcp_servers) as Record<string, McpServerConfig>)
+    : {};
+  const desired = new Map<string, { type: 'symlink' | 'inline'; content: string }>();
+
+  // Skill fragments — every skill that ships an `instructions.md`.
+  // TODO (shared-source refactor): respect `container.json` skill selection.
+  const skillsHostDir = path.join(process.cwd(), 'container', 'skills');
+  if (fs.existsSync(skillsHostDir)) {
+    for (const skillName of fs.readdirSync(skillsHostDir)) {
+      const hostFragment = path.join(skillsHostDir, skillName, 'instructions.md');
+      if (fs.existsSync(hostFragment)) {
+        desired.set(`skill-${skillName}.md`, {
+          type: 'symlink',
+          content: `${SHARED_SKILLS_CONTAINER_BASE}/${skillName}/instructions.md`,
+        });
+      }
+    }
+  }
+
+  // Built-in MCP tool fragments — every MCP tool source file that ships a
+  // sibling `<name>.instructions.md`. These describe how the agent should
+  // use those MCP tools (schedule_task, etc.).
+  const mcpToolsHostDir = path.join(process.cwd(), MCP_TOOLS_HOST_SUBPATH);
+  if (fs.existsSync(mcpToolsHostDir)) {
+    for (const entry of fs.readdirSync(mcpToolsHostDir)) {
+      const match = entry.match(/^(.+)\.instructions\.md$/);
+      if (!match) continue;
+      const moduleName = match[1];
+      desired.set(`module-${moduleName}.md`, {
+        type: 'symlink',
+        content: `${SHARED_MCP_TOOLS_CONTAINER_BASE}/${entry}`,
+      });
+    }
+  }
+
+  // MCP server fragments — inline instructions from container.json for
+  // user-added external MCP servers.
+  for (const [name, mcp] of Object.entries(mcpServers)) {
+    if (mcp.instructions) {
+      desired.set(`mcp-${name}.md`, {
+        type: 'inline',
+        content: mcp.instructions,
+      });
+    }
+  }
+
+  // Reconcile: drop stale, write desired.
+  for (const existing of fs.readdirSync(fragmentsDir)) {
+    if (!desired.has(existing)) {
+      fs.unlinkSync(path.join(fragmentsDir, existing));
+    }
+  }
+  for (const [name, frag] of desired) {
+    const fragPath = path.join(fragmentsDir, name);
+    if (frag.type === 'symlink') {
+      syncSymlink(fragPath, frag.content);
+    } else {
+      writeAtomic(fragPath, frag.content);
+    }
+  }
+
+  // Composed entry — imports only.
+  const imports = ['@./.claude-shared.md'];
+  for (const name of [...desired.keys()].sort()) {
+    imports.push(`@./.claude-fragments/${name}`);
+  }
+  const body = [COMPOSED_HEADER, ...imports, ''].join('\n');
+  writeAtomic(path.join(agentDir, 'CLAUDE.md'), body);
+
+  const localFile = path.join(agentDir, 'CLAUDE.local.md');
+  if (!fs.existsSync(localFile)) {
+    fs.writeFileSync(localFile, '');
+  }
+}
+
+function syncSymlink(linkPath: string, target: string): void {
+  let currentTarget: string | null = null;
+  try {
+    currentTarget = fs.readlinkSync(linkPath);
+  } catch {
+    /* missing */
+  }
+  if (currentTarget === target) return;
+  try {
+    fs.unlinkSync(linkPath);
+  } catch {
+    /* missing */
+  }
+  fs.symlinkSync(target, linkPath);
+}
+
+/**
+ * Write via a temp file and rename. The agent folder is writable by the
+ * container: the random name and `wx` keep the host from writing through a
+ * pre-placed symlink, and rename replaces a symlink at `filePath` itself.
+ */
+function writeAtomic(filePath: string, content: string): void {
+  const tmp = `${filePath}.tmp-${crypto.randomBytes(8).toString('hex')}`;
+  fs.writeFileSync(tmp, content, { flag: 'wx' });
+  fs.renameSync(tmp, filePath);
+}

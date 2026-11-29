@@ -1,6 +1,6 @@
 /**
  * Default reply routing for this session — written by the host on every
- * container wake (see src/session-manager.ts `writeSessionRouting`).
+ * container wake (see src/session/manager.ts `writeSessionRouting`).
  *
  * Read by the MCP tools as the default destination for outbound messages
  * when the agent doesn't specify an explicit `to`. This is what makes

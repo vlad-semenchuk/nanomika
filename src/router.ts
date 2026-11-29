@@ -13,7 +13,7 @@
  * drops (no agent wired, no trigger match); the access gate writes rows
  * for policy refusals.
  */
-import { getChannelAdapter } from './channels/channel-registry.js';
+import { getChannelAdapter } from './channels/registry.js';
 import { gateCommand } from './command-gate.js';
 import { getAgent } from './db/agents.js';
 import { recordDroppedMessage } from './db/dropped-messages.js';
@@ -23,11 +23,11 @@ import {
   getMessagingGroupWithAgentCount,
 } from './db/messaging-groups.js';
 import { findSessionForAgent } from './db/sessions.js';
-import { checkAccess, checkSenderScope, resolveSender } from './modules/permissions/index.js';
-import { startTypingRefresh, stopTypingRefresh } from './modules/typing/index.js';
+import { checkAccess, checkSenderScope, resolveSender } from './permissions/sender.js';
+import { startTypingRefresh, stopTypingRefresh } from './typing.js';
 import { log } from './log.js';
-import { resolveSession, writeSessionMessage, writeOutboundDirect } from './session-manager.js';
-import { wakeContainer } from './container-runner.js';
+import { resolveSession, writeSessionMessage, writeOutboundDirect } from './session/manager.js';
+import { wakeContainer } from './container/runner.js';
 import { getSession } from './db/sessions.js';
 import type { Agent, MessagingGroup, MessagingGroupAgent } from './types.js';
 import type { InboundEvent } from './channels/adapter.js';

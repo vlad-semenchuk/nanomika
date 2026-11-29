@@ -6,14 +6,11 @@
  * writes one response and closes.
  */
 import net from 'net';
-import path from 'path';
 
-import { DATA_DIR } from '../config.js';
+import { CLI_SOCKET_PATH } from '../config.js';
 import type { RequestFrame, ResponseFrame } from './frame.js';
 
-export const DEFAULT_SOCKET_PATH = path.join(DATA_DIR, 'ncl.sock');
-
-export function sendFrame(req: RequestFrame, socketPath: string = DEFAULT_SOCKET_PATH): Promise<ResponseFrame> {
+export function sendFrame(req: RequestFrame, socketPath: string = CLI_SOCKET_PATH): Promise<ResponseFrame> {
   return new Promise((resolve, reject) => {
     const client = net.createConnection(socketPath);
     let buffer = '';

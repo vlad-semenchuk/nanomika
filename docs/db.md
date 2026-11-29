@@ -43,7 +43,7 @@ data/
         outbox/<message_id>/              ← attachments the agent produced
 ```
 
-Path helpers: `sessionDir()`, `inboundDbPath()`, `outboundDbPath()`, `heartbeatPath()` — all in `src/session-manager.ts`. The per-agent `.claude-shared/` directory is created by `initAgentFilesystem()` in `src/agent-init.ts`.
+Path helpers: `sessionDir()`, `inboundDbPath()`, `outboundDbPath()`, `heartbeatPath()` — all in `src/session/manager.ts`. The per-agent `.claude-shared/` directory is created by `initAgentFilesystem()` in `src/container/agent-init.ts`.
 
 ---
 
@@ -76,7 +76,7 @@ The session folder (holding both session DBs) is bind-mounted into the container
 - **Container reads read-only.** The container opens `inbound.db` with `readonly: true` (`container/agent-runner/src/db/connection.ts`) and never writes — all container→host state goes through `outbound.db` (see `processing_ack` in [db-session.md](db-session.md#52-processing_ack)).
 - **Heartbeat is a file touch.** `.heartbeat` mtime is the liveness signal, not a DB column. A DB write per heartbeat would serialize behind other writers.
 
-These rules are enforced by convention in `src/session-manager.ts`, `src/db/session-db.ts` and `container/agent-runner/src/db/`. If you change how the DBs are opened, re-read that code first.
+These rules are enforced by convention in `src/session/manager.ts`, `src/db/session-db.ts` and `container/agent-runner/src/db/`. If you change how the DBs are opened, re-read that code first.
 
 ---
 
@@ -98,19 +98,19 @@ These rules are enforced by convention in `src/session-manager.ts`, `src/db/sess
 | ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `agents`           | central  | `src/db/agents.ts` (`src/bootstrap.ts`, `create_agent`), `ncl agents`                                               | session resolver, delivery, router                         |
 | `messaging_groups`       | central  | `src/db/messaging-groups.ts` (`src/bootstrap.ts`, router auto-create), `ncl messaging-groups`                             | router, delivery, session resolver                         |
-| `messaging_group_agents` | central  | `src/db/messaging-groups.ts` (`src/bootstrap.ts`, `src/modules/permissions/`), `ncl wirings`                              | router                                                     |
-| `users`                  | central  | `src/modules/permissions/db/users.ts` (`src/bootstrap.ts`, sender resolution), `ncl users`                                | permission checks                                          |
-| `user_roles`             | central  | `src/modules/permissions/db/user-roles.ts` (`src/bootstrap.ts`), `ncl roles`                                              | `src/modules/permissions/access.ts`, `src/command-gate.ts` |
-| `agent_members`    | central  | `src/modules/permissions/db/agent-members.ts`, `ncl members`                                                        | membership checks                                          |
-| `sessions`               | central  | `src/db/sessions.ts`, `src/session-manager.ts`                                                                            | delivery, sweep, container runner                          |
-| `agent_destinations`     | central  | `src/modules/agent-to-agent/db/agent-destinations.ts` (`createMessagingGroupAgent()`, `create_agent`), `ncl destinations` | `writeDestinations()`, delivery ACL                        |
+| `messaging_group_agents` | central  | `src/db/messaging-groups.ts` (`src/bootstrap.ts`, `src/permissions/`), `ncl wirings`                              | router                                                     |
+| `users`                  | central  | `src/db/users.ts` (`src/bootstrap.ts`, sender resolution), `ncl users`                                | permission checks                                          |
+| `user_roles`             | central  | `src/db/permissions.ts` (`src/bootstrap.ts`), `ncl roles`                                              | `src/permissions/access.ts`, `src/command-gate.ts` |
+| `agent_members`    | central  | `src/db/permissions.ts`, `ncl members`                                                        | membership checks                                          |
+| `sessions`               | central  | `src/db/sessions.ts`, `src/session/manager.ts`                                                                            | delivery, sweep, container runner                          |
+| `agent_destinations`     | central  | `src/db/agent-destinations.ts` (`createMessagingGroupAgent()`, `create_agent`), `ncl destinations` | `writeDestinations()`, delivery ACL                        |
 | `unregistered_senders`   | central  | `src/db/dropped-messages.ts`                                                                                              | `ncl dropped-messages`                                     |
-| `container_configs`      | central  | `src/db/container-configs.ts` (`src/agent-init.ts`, `src/container-runner.ts`), `ncl agents config`                       | `src/container-config.ts`, `src/claude-md-compose.ts`      |
+| `container_configs`      | central  | `src/db/container-configs.ts` (`src/container/agent-init.ts`, `src/container/runner.ts`), `ncl agents config`                       | `src/container/config.ts`, `src/container/claude-md-compose.ts`      |
 | `schema_version`         | central  | `src/db/migrations/index.ts`                                                                                              | migration runner                                           |
-| `messages_in`            | inbound  | `src/db/session-db.ts`, `src/modules/scheduling/db.ts`                                                                    | `container/agent-runner/src/db/messages-in.ts`             |
+| `messages_in`            | inbound  | `src/db/session-db.ts`, `src/scheduling/tasks.ts`                                                                    | `container/agent-runner/src/db/messages-in.ts`             |
 | `delivered`              | inbound  | `src/db/session-db.ts` (`markDelivered`)                                                                                  | container edit/reaction targeting                          |
-| `destinations`           | inbound  | `writeDestinations()` in `src/modules/agent-to-agent/write-destinations.ts`                                               | container routing / ACL                                    |
-| `session_routing`        | inbound  | `writeSessionRouting()` in `src/session-manager.ts`                                                                       | container `send_message` defaults                          |
+| `destinations`           | inbound  | `writeDestinations()` in `src/agent-to-agent/write-destinations.ts`                                               | container routing / ACL                                    |
+| `session_routing`        | inbound  | `writeSessionRouting()` in `src/session/manager.ts`                                                                       | container `send_message` defaults                          |
 | `messages_out`           | outbound | `container/agent-runner/src/db/messages-out.ts`                                                                           | `src/delivery.ts` poll loop                                |
 | `processing_ack`         | outbound | `container/agent-runner/src/db/messages-in.ts`                                                                            | `src/host-sweep.ts` (`syncProcessingAcks`)                 |
 | `session_state`          | outbound | `container/agent-runner/src/db/session-state.ts`                                                                          | container on startup                                       |
