@@ -28,9 +28,6 @@ import {
   getRunningSessions,
   updateSession,
   deleteSession,
-  createPendingQuestion,
-  getPendingQuestion,
-  deletePendingQuestion,
 } from '../../db/index.js';
 
 function now() {
@@ -366,65 +363,5 @@ describe('sessions', () => {
     createSession(sess());
     deleteSession('sess-1');
     expect(getSession('sess-1')).toBeUndefined();
-  });
-});
-
-// ── Pending Questions ──
-
-describe('pending questions', () => {
-  beforeEach(() => {
-    createAgentGroup({
-      id: 'ag-1',
-      name: 'Agent',
-      folder: 'agent',
-      agent_provider: null,
-      created_at: now(),
-    });
-    createSession({
-      id: 'sess-1',
-      agent_group_id: 'ag-1',
-      messaging_group_id: null,
-      thread_id: null,
-      agent_provider: null,
-      status: 'active',
-      container_status: 'stopped',
-      last_active: null,
-      created_at: now(),
-    });
-  });
-
-  it('should create and retrieve', () => {
-    createPendingQuestion({
-      question_id: 'q-1',
-      session_id: 'sess-1',
-      message_out_id: 'msg-out-1',
-      platform_id: 'chan-1',
-      channel_type: 'discord',
-      thread_id: null,
-      title: 'Test',
-      options: [{ label: 'Yes', selectedLabel: 'Yes', value: 'yes' }],
-      created_at: now(),
-    });
-    const result = getPendingQuestion('q-1');
-    expect(result).toBeDefined();
-    expect(result!.session_id).toBe('sess-1');
-    expect(result!.title).toBe('Test');
-    expect(result!.options[0].value).toBe('yes');
-  });
-
-  it('should delete', () => {
-    createPendingQuestion({
-      question_id: 'q-1',
-      session_id: 'sess-1',
-      message_out_id: 'msg-out-1',
-      platform_id: null,
-      channel_type: null,
-      thread_id: null,
-      title: 'Test',
-      options: [{ label: 'Yes', selectedLabel: 'Yes', value: 'yes' }],
-      created_at: now(),
-    });
-    deletePendingQuestion('q-1');
-    expect(getPendingQuestion('q-1')).toBeUndefined();
   });
 });

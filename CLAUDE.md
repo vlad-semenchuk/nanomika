@@ -37,7 +37,7 @@ Exactly one writer per file, so there is no lock contention across the mount. He
 
 ## Central DB
 
-`data/v2.db` holds everything that isn't per-session: users, user_roles, agent_groups, messaging_groups, wiring, container_configs, pending_questions, unregistered_senders, schema_version. The migrations in `src/db/migrations/` define the schema; [docs/db-central.md](docs/db-central.md) describes every table.
+`data/v2.db` holds everything that isn't per-session: users, user_roles, agent_groups, messaging_groups, wiring, container_configs, unregistered_senders, schema_version. The migrations in `src/db/migrations/` define the schema; [docs/db-central.md](docs/db-central.md) describes every table.
 
 For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the `sqlite3` CLI, which may not be installed. Prefer `ncl` for changes.
 

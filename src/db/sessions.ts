@@ -1,4 +1,4 @@
-import type { PendingQuestion, Session } from '../types.js';
+import type { Session } from '../types.js';
 import { getDb } from './connection.js';
 
 // ── Sessions ──
@@ -93,57 +93,4 @@ export function updateSession(
 
 export function deleteSession(id: string): void {
   getDb().prepare('DELETE FROM sessions WHERE id = ?').run(id);
-}
-
-// ── Pending Questions ──
-
-/**
- * Insert a pending question row. Idempotent: when delivery fails and retries,
- * the second attempt calls this with the same question_id — without `OR
- * IGNORE` that would throw UNIQUE and prevent the retry from reaching the
- * actual send step. Returns true if a new row was inserted.
- */
-export function createPendingQuestion(pq: PendingQuestion): boolean {
-  const result = getDb()
-    .prepare(
-      `INSERT OR IGNORE INTO pending_questions (question_id, session_id, message_out_id, platform_id, channel_type, thread_id, title, options_json, created_at)
-       VALUES (@question_id, @session_id, @message_out_id, @platform_id, @channel_type, @thread_id, @title, @options_json, @created_at)`,
-    )
-    .run({
-      question_id: pq.question_id,
-      session_id: pq.session_id,
-      message_out_id: pq.message_out_id,
-      platform_id: pq.platform_id,
-      channel_type: pq.channel_type,
-      thread_id: pq.thread_id,
-      title: pq.title,
-      options_json: JSON.stringify(pq.options),
-      created_at: pq.created_at,
-    });
-  return result.changes > 0;
-}
-
-export function getPendingQuestion(questionId: string): PendingQuestion | undefined {
-  const row = getDb().prepare('SELECT * FROM pending_questions WHERE question_id = ?').get(questionId) as
-    | (Omit<PendingQuestion, 'options'> & { options_json: string })
-    | undefined;
-  if (!row) return undefined;
-  const { options_json, ...rest } = row;
-  return { ...rest, options: JSON.parse(options_json) };
-}
-
-export function deletePendingQuestion(questionId: string): void {
-  getDb().prepare('DELETE FROM pending_questions WHERE question_id = ?').run(questionId);
-}
-
-/**
- * Resolve ask_question render metadata (title + normalized options) for a
- * card persisted as a pending_question.
- */
-export function getAskQuestionRender(
-  id: string,
-): { title: string; options: import('../channels/ask-question.js').NormalizedOption[] } | undefined {
-  const q = getPendingQuestion(id);
-  if (q) return { title: q.title, options: q.options };
-  return undefined;
 }

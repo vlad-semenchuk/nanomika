@@ -10,7 +10,7 @@ Access layer: `src/db/` plus the module DB helpers under `src/modules/permission
 
 ### 1.1 `agent_groups`
 
-Agent workspaces. Each maps 1:1 to a `groups/<folder>/` directory holding the composed `CLAUDE.md`, the per-group `CLAUDE.local.md` memory and the materialized `container.json`. Container config lives in `container_configs` (see §1.12 below); the `container.json` file is materialized at spawn time for the container runner to read. The first agent group (folder `main`) is created by `src/bootstrap.ts` on first start.
+Agent workspaces. Each maps 1:1 to a `groups/<folder>/` directory holding the composed `CLAUDE.md`, the per-group `CLAUDE.local.md` memory and the materialized `container.json`. Container config lives in `container_configs` (see §1.11 below); the `container.json` file is materialized at spawn time for the container runner to read. The first agent group (folder `main`) is created by `src/bootstrap.ts` on first start.
 
 ```sql
 CREATE TABLE agent_groups (
@@ -70,7 +70,7 @@ Column order and nullability reflect the migrations: 001 created the table, and 
 
 - `session_mode`: `shared` (one session per channel), `per-thread` (one per thread), `agent-shared` (one per agent group across all channels). A threaded adapter in a group chat forces per-thread sessions regardless (except `agent-shared`).
 - `priority`: wirings for a messaging group are read in `priority DESC` order.
-- **Side effect:** `createMessagingGroupAgent()` in `src/db/messaging-groups.ts` also inserts the matching `agent_destinations` row (see §1.9). The generic `ncl wirings create` inserts only the wiring row; add a destination with `ncl destinations add` if the agent must send to that chat when it is not the session's origin chat.
+- **Side effect:** `createMessagingGroupAgent()` in `src/db/messaging-groups.ts` also inserts the matching `agent_destinations` row (see §1.8). The generic `ncl wirings create` inserts only the wiring row; add a destination with `ncl destinations add` if the agent must send to that chat when it is not the session's origin chat.
 
 ### 1.4 `users`
 
@@ -149,25 +149,7 @@ CREATE INDEX idx_sessions_lookup     ON sessions(messaging_group_id, thread_id);
 - **Resolved by:** `resolveSession()` in `src/session-manager.ts`.
 - Creating a session also provisions the session folder and both session DBs via `initSessionFolder()` — see [db-session.md](db-session.md).
 
-### 1.8 `pending_questions`
-
-When the agent's `ask_user_question` card is delivered, `src/delivery.ts` records it here (`createPendingQuestion()`). When the user clicks an option, `src/modules/interactive/index.ts` looks the row up by `questionId`, writes a `system` response message into the session's `inbound.db`, wakes the container and deletes the row.
-
-```sql
-CREATE TABLE pending_questions (
-  question_id    TEXT PRIMARY KEY,
-  session_id     TEXT NOT NULL REFERENCES sessions(id),
-  message_out_id TEXT NOT NULL,
-  platform_id    TEXT,
-  channel_type   TEXT,
-  thread_id      TEXT,
-  title          TEXT NOT NULL,
-  options_json   TEXT NOT NULL,
-  created_at     TEXT NOT NULL
-);
-```
-
-### 1.9 `agent_destinations`
+### 1.8 `agent_destinations`
 
 Permission ACL *and* name-resolution map for outbound sending. An agent asking to `send_message(to="dev-channel")` must have a row here with `local_name = 'dev-channel'`, or the send is rejected as `unknown destination`.
 
@@ -187,7 +169,7 @@ CREATE INDEX idx_agent_dest_target ON agent_destinations(target_type, target_id)
 
 Access layer: `src/modules/agent-to-agent/db/agent-destinations.ts`.
 
-### 1.10 `unregistered_senders`
+### 1.9 `unregistered_senders`
 
 Audit trail: every time a message gets dropped (unknown sender, strict policy), we increment a counter here so admins can see who's been trying to knock.
 
@@ -210,7 +192,7 @@ CREATE INDEX idx_unregistered_senders_last_seen ON unregistered_senders(last_see
 
 Writer: `recordDroppedMessage()` in `src/db/dropped-messages.ts`, called from `src/router.ts` and `src/modules/permissions/index.ts`. On conflict, bumps `message_count` + `last_seen`. Read with `ncl dropped-messages list`.
 
-### 1.11 `schema_version`
+### 1.10 `schema_version`
 
 Migration ledger, written by the migration runner (§2).
 
@@ -223,7 +205,7 @@ CREATE TABLE schema_version (
 CREATE UNIQUE INDEX idx_schema_version_name ON schema_version(name);
 ```
 
-### 1.12 `container_configs`
+### 1.11 `container_configs`
 
 Per-agent-group container runtime config. Source of truth for provider, model, packages, MCP servers, mounts, etc. Materialized to `groups/<folder>/container.json` at spawn time by `materializeContainerJson()` in `src/container-config.ts`.
 
@@ -264,7 +246,7 @@ In array order:
 
 | Order | File | `name` | Introduces |
 |-------|------|--------|------------|
-| 1 | `001-initial.ts` | `initial-v2-schema` | Core tables: `agent_groups`, `messaging_groups`, `messaging_group_agents`, `users`, `user_roles`, `agent_group_members`, `user_dms` (dropped later by `drop-approvals`), `sessions`, `pending_questions` |
+| 1 | `001-initial.ts` | `initial-v2-schema` | Core tables: `agent_groups`, `messaging_groups`, `messaging_group_agents`, `users`, `user_roles`, `agent_group_members`, `user_dms` (dropped later by `drop-approvals`), `sessions`, `pending_questions` (dropped later by `drop-pending-questions`) |
 | 2 | `module-agent-to-agent-destinations.ts` | `agent-destinations` | `agent_destinations` + backfill from existing `messaging_group_agents` wirings |
 | 3 | `008-dropped-messages.ts` | `dropped-messages` | `unregistered_senders` |
 | 4 | `009-drop-pending-credentials.ts` | `drop-pending-credentials` | Drops the `pending_credentials` table if present |
@@ -275,6 +257,7 @@ In array order:
 | 9 | `014-container-configs.ts` | `container-configs` | `container_configs` — per-agent-group container runtime config |
 | 10 | `016-drop-chat-sdk-state.ts` | `drop-chat-sdk-state` | Drops `chat_sdk_kv`, `chat_sdk_subscriptions`, `chat_sdk_locks`, `chat_sdk_lists` if present |
 | 11 | `017-drop-approvals.ts` | `drop-approvals` | Drops `pending_sender_approvals`, `pending_channel_approvals`, `pending_approvals` and `user_dms`; drops `container_configs.cli_scope` and `messaging_groups.denied_at`; rewrites `request_approval` to `strict` |
+| 12 | `018-drop-pending-questions.ts` | `drop-pending-questions` | Drops `pending_questions` (the interactive question/card feature was removed) |
 
 To add a migration, create a file in `src/db/migrations/` exporting a `Migration` with a unique `name`, and append it to the `migrations` array in `index.ts`.
 

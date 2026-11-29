@@ -145,7 +145,7 @@ The async generator inside `query()` maps SDK messages to `ProviderEvent`:
 **Claude-specific behavior inside the provider:**
 - `MessageStream` for async iterable input (push-based), so the CLI stays alive across follow-ups
 - `TOOL_ALLOWLIST` of SDK built-ins plus `mcp__<server>__*` for every configured MCP server
-- `SDK_DISALLOWED_TOOLS`: `CronCreate`, `CronDelete`, `CronList`, `ScheduleWakeup`, `AskUserQuestion`, `EnterPlanMode`, `ExitPlanMode`, `EnterWorktree`, `ExitWorktree` (NanoMika has its own scheduling and question tools; the rest are interactive-UI affordances). The PreToolUse hook also blocks them as a second line of defense.
+- `SDK_DISALLOWED_TOOLS`: `CronCreate`, `CronDelete`, `CronList`, `ScheduleWakeup`, `AskUserQuestion`, `EnterPlanMode`, `ExitPlanMode`, `EnterWorktree`, `ExitWorktree` (NanoMika has its own scheduling tools; the rest are UI affordances of the Claude Code CLI). The PreToolUse hook also blocks them as a second line of defense.
 - PreToolUse / PostToolUse hooks record the in-flight tool (and a Bash call's declared timeout) in the `container_state` table of `outbound.db`, so the host sweep can tolerate long-running tools
 - PreCompact hook archives the transcript to `conversations/`
 - `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (default `165000`) set in the SDK env
@@ -234,7 +234,7 @@ Every prompt starts with a timezone header:
   <webhook from="..." source="github" event="pull_request">{ ...payload... }</webhook>
   ```
 
-- **`system`** — rendered as `<system_response action="..." status="...">`. In practice the poll loop filters `system` rows out (they are responses consumed by MCP tools such as `ask_user_question`).
+- **`system`** — rendered as `<system_response action="..." status="...">`. No producer in the tree writes inbound `system` rows.
 
 **Batch formatting:** Multiple pending messages are combined into one prompt: the header, then all chat messages (one `<message>` per line, no outer wrapper), then tasks, webhooks and system blocks separated by blank lines.
 
@@ -276,7 +276,7 @@ The host sweep (`src/host-sweep.ts`) syncs `processing_ack` back into `messages_
 
 ### MCP Tools
 
-The agent-runner starts an MCP server named `nanomika` (`mcp-tools/index.ts`, run with `bun run`) over stdio. Each tool module calls `registerTools([...])` at import time; the barrel imports `core.ts`, `scheduling.ts`, `interactive.ts` and `agents.ts`. Tools write to `outbound.db` and read `inbound.db` at the fixed mount paths. The agent sees them as `mcp__nanomika__<tool>`.
+The agent-runner starts an MCP server named `nanomika` (`mcp-tools/index.ts`, run with `bun run`) over stdio. Each tool module calls `registerTools([...])` at import time; the barrel imports `core.ts`, `scheduling.ts` and `agents.ts`. Tools write to `outbound.db` and read `inbound.db` at the fixed mount paths. The agent sees them as `mcp__nanomika__<tool>`.
 
 | Tool | Module | Parameters |
 |------|--------|------------|
@@ -284,8 +284,6 @@ The agent-runner starts an MCP server named `nanomika` (`mcp-tools/index.ts`, ru
 | `send_file` | `core.ts` | `path`, `to?`, `text?`, `filename?` |
 | `edit_message` | `core.ts` | `messageId` (integer), `text` |
 | `add_reaction` | `core.ts` | `messageId` (integer), `emoji` |
-| `ask_user_question` | `interactive.ts` | `title`, `question`, `options`, `timeout?` |
-| `send_card` | `interactive.ts` | `card`, `fallbackText?` |
 | `schedule_task` | `scheduling.ts` | `prompt`, `processAfter`, `recurrence?`, `script?` |
 | `list_tasks` | `scheduling.ts` | `status?` |
 | `cancel_task` | `scheduling.ts` | `taskId` |
@@ -317,23 +315,6 @@ The host reads the files from the session outbox at delivery time and passes the
 #### edit_message / add_reaction
 
 Edit a previously sent message, or react to a message. `messageId` is the integer `id` (seq) shown to the agent. The tool looks up the platform message ID and routing for that seq and writes a `messages_out` row with `kind: 'chat'` and content `{ operation: 'edit', messageId, text }` or `{ operation: 'reaction', messageId, emoji }`.
-
-#### ask_user_question
-
-Send a multiple-choice question and wait for the answer. This is a **blocking tool call** — the tool doesn't return until the user responds or the timeout (default 300s) expires. Options may be strings or `{ label, selectedLabel?, value? }`.
-
-Implementation:
-1. Generate a `questionId`
-2. Write a `messages_out` row with `kind: 'chat'` and content `{ type: 'ask_question', questionId, title, question, options }`, routed to the session's default routing
-3. Poll `inbound.db` every second for a pending row whose content contains the `questionId` (the host writes a `system` row with `{ type: 'question_response', questionId, selectedOption, userId }`)
-4. When found, mark it completed and return `selectedOption` as the tool result
-5. If the timeout expires, return an error result
-
-On the host, delivery records the question in `pending_questions`; the channel renders it (the CLI channel prints numbered text options, answered with `pnpm run chat /answer <questionId> <number|option>`).
-
-#### send_card
-
-Write a `messages_out` row with `kind: 'chat'` and content `{ type: 'card', card, fallbackText }`. Display-only: no response flow.
 
 #### schedule_task
 

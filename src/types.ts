@@ -112,20 +112,6 @@ export interface Session {
   created_at: string;
 }
 
-// ── Pending questions (central DB) ──
-
-export interface PendingQuestion {
-  question_id: string;
-  session_id: string;
-  message_out_id: string;
-  platform_id: string | null;
-  channel_type: string | null;
-  thread_id: string | null;
-  title: string;
-  options: import('./channels/ask-question.js').NormalizedOption[];
-  created_at: string;
-}
-
 // ── Agent destinations (central DB) ──
 
 export interface AgentDestination {

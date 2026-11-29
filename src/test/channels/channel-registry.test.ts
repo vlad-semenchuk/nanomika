@@ -101,7 +101,6 @@ describe('channel registry', () => {
       onInbound: () => {},
       onInboundEvent: () => {},
       onMetadata: () => {},
-      onAction: () => {},
     }));
 
     // Should not have any active adapters for channels with null factory returns
@@ -126,7 +125,6 @@ describe('channel registry', () => {
       onInbound: () => {},
       onInboundEvent: () => {},
       onMetadata: () => {},
-      onAction: () => {},
     });
     await expect(initChannelAdapters(setup)).rejects.toThrow('No channel adapter started');
   });
@@ -227,7 +225,6 @@ describe('channel + router integration', () => {
       onInbound: () => {},
       onInboundEvent: () => {},
       onMetadata: () => {},
-      onAction: () => {},
     }));
 
     // Set up delivery adapter bridge (same pattern as index.ts)

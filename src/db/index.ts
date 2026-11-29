@@ -33,9 +33,6 @@ export {
   getRunningSessions,
   updateSession,
   deleteSession,
-  createPendingQuestion,
-  getPendingQuestion,
-  deletePendingQuestion,
 } from './sessions.js';
 export {
   getContainerConfig,

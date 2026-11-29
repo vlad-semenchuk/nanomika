@@ -14,7 +14,6 @@ interface ChannelSetup {
   onInbound(platformId: string, threadId: string | null, message: InboundMessage): void | Promise<void>;
   onInboundEvent(event: InboundEvent): void | Promise<void>;   // admin transports (CLI): route to any wired channel
   onMetadata(platformId: string, name?: string, isGroup?: boolean): void;
-  onAction(questionId: string, selectedOption: string, userId: string): void;  // card button / question answer
 }
 
 interface ChannelAdapter {
@@ -62,8 +61,7 @@ Adapters register themselves with `registerChannelAdapter(name, { factory })` (`
 Channels implement the `ChannelAdapter` interface directly. The local CLI channel (`src/channels/cli.ts`, `channelType: 'cli'`, platform id `local`) is the in-tree example and the only channel imported by default:
 
 - **Setup:** listens on the Unix socket `data/cli.sock`. The client `scripts/chat.ts` (`pnpm run chat <message>`) writes one JSON line per message (`{ "text": "..." }`) and reads JSON lines back. A line with `to` (and optional `reply_to`) is routed through `onInboundEvent` to any wired messaging group; otherwise the message goes through `onInbound` as `kind: 'chat'` with content `{ text, sender: 'cli', senderId: 'cli:local' }`.
-- **Delivery:** writes `{ "text": ... }` to the connected client, or keeps it in a small backlog for the next client. `ask_question` cards are printed as text with numbered options.
-- **Answers:** `/answer <questionId> <number|option>` is not routed to the agent; the adapter resolves the option and calls `onAction(questionId, value, 'cli:local')`.
+- **Delivery:** writes `{ "text": ... }` to the connected client, or keeps it in a small backlog for the next client.
 
 ## Session DB Schema Details
 
@@ -82,16 +80,6 @@ Optional fields the formatter reads: `attachments` (`[{ "type", "name", "url" | 
 
 Inbound attachments carrying base64 `data` are saved by the host to the session's `inbox/<messageId>/` directory and replaced with `"localPath": "inbox/<messageId>/<filename>"`.
 
-**Question response** (`kind: 'system'`, written by the host when the user answers an `ask_user_question` card):
-```json
-{
-  "type": "question_response",
-  "questionId": "msg-1712345678-ab12cd",
-  "selectedOption": "fix",
-  "userId": "cli:local"
-}
-```
-
 ### messages_out content examples
 
 **Normal chat message** (`kind: 'chat'`):
@@ -102,34 +90,6 @@ Inbound attachments carrying base64 `data` are saved by the host to the session'
 **Chat message with files** (files are in the session `outbox/<message id>/`):
 ```json
 { "text": "Here is the report", "files": ["report.pdf"] }
-```
-
-**Card** (`kind: 'chat'`, from `send_card`):
-```json
-{
-  "type": "card",
-  "card": {
-    "title": "Deployment Status",
-    "description": "Version 2.1.0 is live.",
-    "children": ["All checks passed."]
-  },
-  "fallbackText": "Deployment Status: Version 2.1.0 is live."
-}
-```
-
-**Ask user question** (`kind: 'chat'`, from `ask_user_question`):
-```json
-{
-  "type": "ask_question",
-  "questionId": "msg-1712345678-ab12cd",
-  "title": "Failing Test",
-  "question": "How should we handle the failing test?",
-  "options": [
-    { "label": "Skip it", "selectedLabel": "Skip it", "value": "Skip it" },
-    { "label": "Fix and retry", "selectedLabel": "✅ Fixing", "value": "fix" },
-    { "label": "Abort deployment", "selectedLabel": "❌ Aborted", "value": "abort" }
-  ]
-}
 ```
 
 **Edit message** (`kind: 'chat'`; `messageId` is the platform message ID the host recorded at delivery):
@@ -172,8 +132,6 @@ async function deliverMessage(msg, session, inDb) {
   // Permission check: the origin chat is always allowed; any other messaging
   // group needs an agent_destinations row for this agent group.
 
-  // ask_question → record in pending_questions
-
   // Channel delivery — read outbox files, then delegate to the adapter
   const platformMsgId = await deliveryAdapter.deliver(
     msg.channel_type, msg.platform_id, msg.thread_id, msg.kind, msg.content, files,
@@ -183,4 +141,4 @@ async function deliverMessage(msg, session, inDb) {
 }
 ```
 
-The delivery adapter (`src/index.ts`) looks up the channel adapter by `channel_type` and calls its `deliver()`, which handles operation dispatch internally (post vs edit vs reaction vs card). A thrown error falls into the retry path and eventually marks the message failed.
+The delivery adapter (`src/index.ts`) looks up the channel adapter by `channel_type` and calls its `deliver()`, which handles operation dispatch internally (post vs edit vs reaction). A thrown error falls into the retry path and eventually marks the message failed.

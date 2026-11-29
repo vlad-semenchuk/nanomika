@@ -115,46 +115,7 @@ Restart the host (`pnpm start`). The log shows `HTTP channel listening`.
 
 ## Connecting a chat to an agent
 
-A message is routed only when its chat is known to the host and wired to an agent. There are two ways to get there.
-
-### Way 1: answer the request in your terminal
-
-Send a first message:
-
-```bash
-curl -X POST 'http://127.0.0.1:3080/?chat=demo&from=alice' -d 'hello'
-```
-
-The host has never seen the chat `demo` on the channel `http`. Because the message is flagged `isMention`, the host creates the chat and asks the owner what to do with it. The request arrives in your terminal:
-
-```bash
-pnpm run chat
-```
-
-```
-[earlier] ❓ 💬 New direct message
-alice sent your bot a DM on http. How would you like to handle it?
-  1. Connect to Andy
-  2. Connect new agent
-  3. Reject
-Answer with: pnpm run chat /answer mg-1763200000000-ab12cd <1-3>
-```
-
-With more than one agent, the first option is `Choose existing agent` instead. Answer it:
-
-```bash
-pnpm run chat /answer mg-1763200000000-ab12cd 1
-```
-
-The host wires the chat to the agent, adds `http:alice` as a member of that agent, and routes the original message. Collect the reply a few seconds later:
-
-```bash
-curl 'http://127.0.0.1:3080/?chat=demo'
-```
-
-Option 3 marks the chat as denied. The host then ignores it until you wire it by hand.
-
-### Way 2: wire it by hand with `ncl`
+A message is routed only when its chat is known to the host and wired to an agent. Wire it with `ncl`:
 
 ```bash
 pnpm run ncl groups list          # find the agent group id (ag-…)
@@ -177,8 +138,6 @@ pnpm run ncl wirings create \
 pnpm run ncl destinations add --agent-group-id <ag-…> --local-name demo2 \
   --target-type channel --target-id <messaging group id>
 ```
-
-Way 1 creates that destination for you.
 
 ## How it works
 
@@ -217,7 +176,7 @@ Without `senderId` the host uses `sender` as the identity. With neither, the sen
 
 `isMention` matters in two places:
 
-- A message from a chat that has no wiring, whether the host has seen the chat before or not, is dropped unless `isMention` is `true`. Only then does the owner get the request shown above.
+- A message from a chat that has no wiring, whether the host has seen the chat before or not, is dropped unless `isMention` is `true`.
 - Wirings with engage mode `mention` answer only messages with `isMention: true`. `mention-sticky` also answers follow-ups in a group thread that already has a session.
 
 ### Outbound
@@ -227,16 +186,12 @@ The host calls `adapter.deliver(platformId, threadId, message)`. `message.conten
 | Content | Meaning |
 |---|---|
 | `{ text }` or `{ markdown }` | A normal message |
-| `{ type: 'ask_question', questionId, title, question, options }` | A question with choices |
-| `{ type: 'card', card }` | A structured card |
 | `{ operation: 'edit', messageId, text }` | Replace an earlier message |
 | `{ operation: 'reaction', messageId, emoji }` | React to an earlier message |
 
 `message.files`, when present, is a list of `{ filename, data }` attachments.
 
 Return the platform's id for the message you sent, if it has one. The agent needs it to edit or react to that message later. Return `undefined` otherwise. An adapter may skip the content types it cannot show, as the example does. If `deliver` throws, the host retries the message and marks it failed after three attempts.
-
-To support questions, show the options and, when the user picks one, call `config.onAction(questionId, optionValue, userId)`. `src/channels/cli.ts` does this in text form: it prints numbered options and turns `/answer <id> <n>` into an `onAction` call. `normalizeOptions` in `src/channels/ask-question.ts` turns the raw `options` into `{ label, value }` pairs.
 
 ### Optional methods
 

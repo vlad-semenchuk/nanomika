@@ -100,11 +100,6 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
     ).run(GID, MGID, now());
 
     db.prepare(
-      `INSERT INTO pending_questions (question_id, session_id, message_out_id, title, options_json, created_at)
-       VALUES (?, ?, 'mout-1', 'q', '[]', ?)`,
-    ).run('q-1', SID, now());
-
-    db.prepare(
       `INSERT INTO messaging_group_agents (id, messaging_group_id, agent_group_id, engage_mode, sender_scope, ignored_message_policy, session_mode, priority, created_at)
        VALUES ('mga-1', ?, ?, 'mention', 'all', 'drop', 'shared', 0, ?)`,
     ).run(MGID, GID, now());
@@ -132,7 +127,6 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
     expect(data.deleted).toBe(GID);
     expect(data.removed).toMatchObject({
       sessions: 1,
-      pending_questions: 1,
       agent_destinations_owned: 1,
       agent_destinations_pointing: 0,
       messaging_group_agents: 1,
@@ -144,7 +138,6 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
     // The group and every dependent row must be gone.
     expect(count('SELECT COUNT(*) AS c FROM agent_groups WHERE id = ?', GID)).toBe(0);
     expect(count('SELECT COUNT(*) AS c FROM sessions WHERE agent_group_id = ?', GID)).toBe(0);
-    expect(count('SELECT COUNT(*) AS c FROM pending_questions WHERE session_id = ?', SID)).toBe(0);
     expect(count('SELECT COUNT(*) AS c FROM agent_destinations WHERE agent_group_id = ?', GID)).toBe(0);
     expect(count('SELECT COUNT(*) AS c FROM messaging_group_agents WHERE agent_group_id = ?', GID)).toBe(0);
     expect(count('SELECT COUNT(*) AS c FROM agent_group_members WHERE agent_group_id = ?', GID)).toBe(0);

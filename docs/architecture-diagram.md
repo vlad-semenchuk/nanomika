@@ -27,7 +27,7 @@ flowchart TB
     direction TB
     PollLoop["Poll Loop<br/>(container/agent-runner)"]
     Provider["Claude Agent SDK<br/>(claude provider)"]
-    MCP["MCP Tools<br/>send_message, send_file, edit_message,<br/>add_reaction, send_card, ask_user_question,<br/>schedule_task (+ list/update/pause/resume/cancel),<br/>create_agent"]
+    MCP["MCP Tools<br/>send_message, send_file, edit_message,<br/>add_reaction,<br/>schedule_task (+ list/update/pause/resume/cancel),<br/>create_agent"]
     Skills["Container Skills<br/>(container/skills/)"]
     InDB[("inbound.db<br/>host writes<br/>even seq<br/>messages_in<br/>delivered<br/>destinations")]
     OutDB[("outbound.db<br/>container writes<br/>odd seq<br/>messages_out<br/>processing_ack")]
@@ -86,7 +86,7 @@ sequenceDiagram
   D->>ODB: 1s poll (active) / 60s (sweep)
   D->>D: re-validate against agent_destinations
   D->>B: deliver via adapter
-  B->>P: send message / edit / react / file / card
+  B->>P: send message / edit / react / file
 ```
 
 ## Named Destinations + Agent-to-Agent

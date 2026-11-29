@@ -58,16 +58,6 @@ pnpm run chat               # interactive chat (piped: print what arrived while 
 
 To change how the agent behaves, edit `groups/main/CLAUDE.local.md`. It is loaded into every session of that agent.
 
-### Questions
-
-When the agent asks you a question with a list of choices, it appears in your terminal with numbered options and the exact command to answer it:
-
-```
-Answer with: pnpm run chat /answer <question-id> <1-2>
-```
-
-Answer with the number or the option name.
-
 ## Admin CLI: `ncl`
 
 `ncl` reads and changes the central database through the running host: agents, chats, wirings, users and roles.

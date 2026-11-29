@@ -106,8 +106,7 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
   let pollCount = 0;
   let isFirstPoll = true;
   while (true) {
-    // Skip system messages — they're responses for MCP tools (e.g., ask_user_question)
-    const messages = getPendingMessages(isFirstPoll).filter((m) => m.kind !== 'system');
+    const messages = getPendingMessages(isFirstPoll);
     isFirstPoll = false;
     pollCount++;
 
@@ -338,14 +337,13 @@ async function processQuery(
           return;
         }
 
-        // Skip system messages (MCP tool responses).
         // Thread routing is the router's concern — if a message landed in this
         // session, the agent should see it. Per-thread sessions already isolate
         // threads into separate containers; shared sessions intentionally merge
         // everything. Filtering on thread_id here caused deadlocks when the
         // initial batch and follow-ups had mismatched thread_ids (e.g. a
         // host-generated welcome trigger with null thread vs a Discord DM reply).
-        const newMessages = pending.filter((m) => m.kind !== 'system');
+        const newMessages = pending;
         if (newMessages.length === 0) return;
         // Same accumulate gate as the outer loop: context-only rows (trigger=0)
         // wait for the next trigger=1 message instead of waking the agent.

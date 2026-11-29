@@ -87,7 +87,6 @@ registerResource({
         const cascade = db.transaction((groupId: string) => {
           const counts = {
             sessions: 0,
-            pending_questions: 0,
             agent_destinations_owned: 0,
             agent_destinations_pointing: 0,
             messaging_group_agents: 0,
@@ -104,11 +103,6 @@ registerResource({
               .prepare('DELETE FROM agent_destinations WHERE target_type = ? AND target_id = ?')
               .run('agent', groupId).changes;
           }
-          counts.pending_questions = db
-            .prepare(
-              'DELETE FROM pending_questions WHERE session_id IN (SELECT id FROM sessions WHERE agent_group_id = ?)',
-            )
-            .run(groupId).changes;
           counts.sessions = db.prepare('DELETE FROM sessions WHERE agent_group_id = ?').run(groupId).changes;
           counts.messaging_group_agents = db
             .prepare('DELETE FROM messaging_group_agents WHERE agent_group_id = ?')

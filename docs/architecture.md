@@ -62,7 +62,7 @@ The two-level ID scheme (channel ID + thread ID) gives flexibility. An adapter d
 
 ### Channel Adapter Configuration
 
-Adapters receive callbacks from the host at setup time (`ChannelSetup`: `onInbound`, `onInboundEvent`, `onMetadata`, `onAction`), not DB config.
+Adapters receive callbacks from the host at setup time (`ChannelSetup`: `onInbound`, `onInboundEvent`, `onMetadata`), not DB config.
 
 **What lives in code (per channel type, doesn't change at runtime):**
 - Platform-specific connection and message handling
@@ -97,7 +97,7 @@ No `channel_configs` table — channel-type-level behavior is in the adapter cod
 
 ### Channel implementations
 
-Channels implement the `ChannelAdapter` interface directly, as the local CLI channel does. NanoMika handles routing, agent lifecycle and session management; the adapter handles platform parsing, dedup and API calls. Capabilities (cards, reactions, edits) vary by platform. An adapter that cannot render a card should fall back to the card's `fallbackText`. The router calls the optional `subscribe()` on the adapter when a `mention-sticky` wiring first engages in a thread.
+Channels implement the `ChannelAdapter` interface directly, as the local CLI channel does. NanoMika handles routing, agent lifecycle and session management; the adapter handles platform parsing, dedup and API calls. Capabilities (reactions, edits) vary by platform. The router calls the optional `subscribe()` on the adapter when a `mention-sticky` wiring first engages in a thread.
 
 ## Container Lifecycle
 
@@ -236,23 +236,15 @@ One-shot and recurring tasks use the same tables — no separate scheduler.
 { "source": "github", "event": "pull_request", "payload": { ... } }
 ```
 
-**`system`** — host response to a tool call the agent is waiting on (e.g. `ask_user_question`). The poll loop skips these; the waiting tool reads them.
-```json
-{ "type": "question_response", "questionId": "q-123", "selectedOption": "Yes" }
-```
+**`system`** — a host-written system response. The formatter renders it as `<system_response>`; no producer in the tree writes it.
 
 ### messages_out content by kind
 
 Output `kind` determines how the host handles the row.
 
-**`chat`** — simple NanoMika format. Delivered through the channel adapter's `deliver()`. Cards and questions (`ask_user_question`, `send_card`) are also `chat` rows; their content `type` (`card` / `ask_question`) tells the channel how to render them. The CLI channel prints them as text.
+**`chat`** — simple NanoMika format. Delivered through the channel adapter's `deliver()`.
 ```json
 { "text": "LGTM, merging now" }
-```
-
-Card example:
-```json
-{ "type": "card", "card": { "title": "Review", "children": [...] }, "fallbackText": "..." }
 ```
 
 **`system`** — host action request. Host reads it, dispatches to the handler registered for `action` with `registerDeliveryAction()`, validates permissions, and executes. Registered actions: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (scheduling module), `create_agent` (agent-to-agent module).
@@ -260,20 +252,9 @@ Card example:
 { "action": "schedule_task", "taskId": "msg-123", "prompt": "Review open PRs", "processAfter": "2026-01-15T21:00:00.000Z", "recurrence": null }
 ```
 
-### Interactive Operations (Cards, Reactions, Edits)
+### Reactions and Edits
 
-All interactive operations flow through messages_in/out — the DBs are the only IO boundary for the container. The agent uses MCP tools; the agent-runner translates tool calls into structured messages_out rows; the host delivers through the appropriate adapter.
-
-**Cards with user interaction (`ask_user_question`):**
-
-1. Agent calls `ask_user_question` tool with title, question and options
-2. Agent-runner writes messages_out with the question card
-3. Host delivers the card through the adapter and records a `pending_questions` row
-4. User clicks an option (on the CLI: `/answer <questionId> <option>`)
-5. Adapter calls `onAction` → the interactive module writes a `question_response` system row to the session's messages_in and wakes the container
-6. Agent-runner's waiting tool call finds the response and returns the selection to the agent as the tool result
-
-The agent-runner holds the tool call open (default timeout 300s) while waiting for the user's response in messages_in. The round-trip goes: agent → messages_out → host → platform → user clicks → platform → host → messages_in → agent-runner → agent.
+Reactions and edits flow through messages_in/out — the DBs are the only IO boundary for the container. The agent uses MCP tools; the agent-runner translates tool calls into structured messages_out rows; the host delivers through the appropriate adapter.
 
 **Privilege and access:** Privilege is a user-level concept. `user_roles` records `owner` (global only — on first start the `cli:local` user is granted owner) and `admin` (global or scoped to a specific `agent_group_id`). Unprivileged access is gated by `agent_group_members`. There are no approval flows: a message from a non-member under `unknown_sender_policy = 'strict'` is dropped and recorded in `unregistered_senders` with reason `unknown_sender_strict`, and the owner admits the sender with `ncl members add`. See `src/modules/permissions/access.ts`.
 
@@ -290,9 +271,6 @@ Agent calls `add_reaction` tool with message ID and emoji. Agent-runner writes m
 ```json
 // Normal message (default)
 { "text": "LGTM" }
-
-// Interactive card
-{ "type": "ask_question", "questionId": "q-1", "title": "Deploy", "question": "Approve deployment?", "options": [{ "label": "Yes", "selectedLabel": "Yes", "value": "Yes" }] }
 
 // Edit existing message
 { "operation": "edit", "messageId": "<platform message id>", "text": "Updated: LGTM with minor comments" }
@@ -498,7 +476,7 @@ src/db/
     016-drop-chat-sdk-state.ts ← drops the old chat_sdk_* tables
   agent-groups.ts            ← CRUD for agent_groups
   messaging-groups.ts        ← CRUD for messaging_groups + messaging_group_agents
-  sessions.ts                ← CRUD for sessions + pending_questions
+  sessions.ts                ← CRUD for sessions
   container-configs.ts       ← CRUD for container_configs
   dropped-messages.ts        ← audit log of dropped messages
   session-db.ts              ← inbound.db / outbound.db helpers
@@ -625,38 +603,9 @@ CREATE TABLE sessions (
 );
 CREATE INDEX idx_sessions_agent_group ON sessions(agent_group_id);
 CREATE INDEX idx_sessions_lookup ON sessions(messaging_group_id, thread_id);
-
--- Pending interactive questions (cards waiting for user response)
--- Host writes when delivering a question card, deletes when response received
-CREATE TABLE pending_questions (
-  question_id    TEXT PRIMARY KEY,
-  session_id     TEXT NOT NULL REFERENCES sessions(id),
-  message_out_id TEXT NOT NULL,     -- the messages_out row that sent the card
-  platform_id    TEXT,              -- where the card was delivered
-  channel_type   TEXT,
-  thread_id      TEXT,
-  title          TEXT NOT NULL,
-  options_json   TEXT NOT NULL,
-  created_at     TEXT NOT NULL
-);
 ```
 
 Other tables: `agent_destinations` (agent-to-agent module), `unregistered_senders` (dropped-message audit), `schema_version`.
-
-### Pending Question Flow
-
-When the host delivers a messages_out row whose content has `type: 'ask_question'`:
-1. Host writes a `pending_questions` row mapping `question_id` → `session_id`
-2. Host delivers the card via the channel adapter
-
-When the user answers (a button click in a channel that renders buttons, or `/answer` on the CLI):
-1. The adapter calls `onAction(questionId, selectedOption, userId)`
-2. The host passes the response to the registered response handlers; the interactive module (`src/modules/interactive/`) looks up `pending_questions` by `question_id`
-3. It finds the target session, writes a `question_response` system row with `questionId` + `selectedOption` to its messages_in, and wakes the container
-4. It deletes the `pending_questions` row
-5. Agent-runner's waiting `ask_user_question` call picks up the row and returns the selection
-
-This avoids scanning session DBs. The central DB is the routing lookup — same pattern as message routing.
 
 ### Container lifecycle states
 
@@ -683,7 +632,7 @@ All IO goes through the session DBs. No stdin, no stdout markers, no IPC files.
 
 ### Poll Loop
 
-1. Query `messages_in` for pending rows (`process_after` NULL or past), skipping `system` rows
+1. Query `messages_in` for pending rows (`process_after` NULL or past)
 2. If none, or only `trigger = 0` rows, sleep 1s and re-poll
 3. Record the batch as `processing` in `processing_ack`
 4. Handle `/clear` directly; run pre-task scripts for `task` rows
@@ -699,7 +648,7 @@ Agent-runner strips routing fields (`platform_id`, `channel_type`, `thread_id`) 
 - **`chat`** — one `<message id="<seq>" from="..." sender="..." time="...">` element per message, with attachments and quoted replies inline
 - **`task`** — `<task>` element with the script output (if any) and the instructions
 - **`webhook`** — `<webhook source="..." event="...">` + JSON payload
-- **`system`** — skipped by the poll loop; read by the tool waiting for it (e.g. `ask_user_question`)
+- **`system`** — `<system_response>` element
 
 Mixed batches are combined into one prompt.
 
@@ -716,17 +665,9 @@ MCP tools write directly to the session DBs (`container/agent-runner/src/mcp-too
 | `schedule_task` | Write `messages_out`, `kind: 'system'`, `action: 'schedule_task'`; host inserts the task into `messages_in` |
 | `list_tasks` | Query `messages_in` for live task series |
 | `update_task` / `pause_task` / `resume_task` / `cancel_task` | Write `system` actions; host updates the task rows |
-| `ask_user_question` | Write `messages_out` with question card. Hold tool call open, poll `messages_in` for the matching `question_response`. Return selection as tool result. |
-| `send_card` | Write `messages_out` with card structure |
 | `create_agent` | Write `messages_out`, `kind: 'system'`, `action: 'create_agent'`; host creates the agent group and wires destinations both ways |
 
 See [agent-runner-details.md](agent-runner-details.md) for full MCP tool parameter definitions.
-
-### Cards
-
-**Agent-initiated (outbound):** Tool-based. Agent calls `ask_user_question` (interactive card with options) or `send_card` (structured card). Agent-runner writes the card structure to messages_out. The adapter handles platform-specific rendering (numbered text options on the CLI, text fallback elsewhere).
-
-**Inbound (card responses):** Not a card — it's a messages_in row with `questionId` + `selectedOption` in the content. Agent-runner matches it to the pending `ask_user_question` tool call and returns the selection as the tool result.
 
 ### Commands
 

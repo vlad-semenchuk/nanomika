@@ -12,6 +12,7 @@ import { migration013 } from './013-approval-render-metadata.js';
 import { migration014 } from './014-container-configs.js';
 import { migration016 } from './016-drop-chat-sdk-state.js';
 import { migration017 } from './017-drop-approvals.js';
+import { migration018 } from './018-drop-pending-questions.js';
 
 export interface Migration {
   version: number;
@@ -31,6 +32,7 @@ const migrations: Migration[] = [
   migration014,
   migration016,
   migration017,
+  migration018,
 ];
 
 export function runMigrations(db: Database.Database): void {

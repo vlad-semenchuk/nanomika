@@ -29,7 +29,7 @@ Host-owned, container-read-only. Schema constant: `INBOUND_SCHEMA` in `src/db/sc
 
 ### 2.1 `messages_in`
 
-Every message landing in the session: user chat, scheduled task, recurring task, question response, internal system message.
+Every message landing in the session: user chat, scheduled task, recurring task, internal system message.
 
 ```sql
 CREATE TABLE messages_in (
@@ -75,7 +75,7 @@ Writer: `markDelivered()` / `markDeliveryFailed()` in `src/db/session-db.ts`. Ol
 
 ### 2.3 `destinations`
 
-Projection of the central `agent_destinations` table (see [db-central.md §1.9](db-central.md#19-agent_destinations)) for this session's agent. The container resolves `to="name"` against this table; if the row is absent, the send is rejected as `unknown destination`.
+Projection of the central `agent_destinations` table (see [db-central.md §1.8](db-central.md#18-agent_destinations)) for this session's agent. The container resolves `to="name"` against this table; if the row is absent, the send is rejected as `unknown destination`.
 
 ```sql
 CREATE TABLE destinations (
@@ -126,7 +126,7 @@ Container-owned, host reads only. Schema constant: `OUTBOUND_SCHEMA` in `src/db/
 
 ### 4.1 `messages_out`
 
-Everything the agent produces: chat replies, edits, reactions, cards, question sends, agent-to-agent messages, system actions.
+Everything the agent produces: chat replies, edits, reactions, agent-to-agent messages, system actions.
 
 ```sql
 CREATE TABLE messages_out (
@@ -140,7 +140,7 @@ CREATE TABLE messages_out (
   platform_id   TEXT,
   channel_type  TEXT,
   thread_id     TEXT,
-  content       TEXT NOT NULL     -- JSON; operation lives inside (edit/reaction/card/…)
+  content       TEXT NOT NULL     -- JSON; operation lives inside (edit/reaction/…)
 );
 ```
 

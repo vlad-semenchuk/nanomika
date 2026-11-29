@@ -24,7 +24,6 @@ describe('migration 017 drop-approvals', () => {
     expect(columns(db, 'container_configs')).not.toContain('cli_scope');
     expect(columns(db, 'messaging_groups')).not.toContain('denied_at');
     expect(t).toContain('agent_group_members');
-    expect(t).toContain('pending_questions');
   });
 
   it('upgrades a DB that has the old tables, cli_scope and request_approval rows', () => {

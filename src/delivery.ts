@@ -9,7 +9,7 @@
  */
 import type Database from 'better-sqlite3';
 
-import { createPendingQuestion, getActiveSessions, getRunningSessions } from './db/sessions.js';
+import { getActiveSessions, getRunningSessions } from './db/sessions.js';
 import { getAgentGroup } from './db/agent-groups.js';
 import { getDb, hasTable } from './db/connection.js';
 import { getMessagingGroupByPlatform } from './db/messaging-groups.js';
@@ -22,7 +22,6 @@ import {
   migrateDeliveredTable,
 } from './db/session-db.js';
 import { log } from './log.js';
-import { normalizeOptions } from './channels/ask-question.js';
 import { clearOutbox, openInboundDb, openOutboundDb, readOutboxFiles } from './session-manager.js';
 import { pauseTypingRefreshAfterDelivery, setTypingAdapter } from './modules/typing/index.js';
 import type { OutboundFile } from './channels/adapter.js';
@@ -282,36 +281,6 @@ async function deliverMessage(
         throw new Error(
           `unauthorized channel destination: ${session.agent_group_id} cannot send to ${mg.channel_type}/${mg.platform_id}`,
         );
-      }
-    }
-  }
-
-  // Track pending questions for ask_user_question flow.
-  // Guarded: without the interactive module, `pending_questions` doesn't
-  // exist and we skip persistence — the card still delivers to the user,
-  // but the response path has nowhere to land and will log unclaimed.
-
-  if (content.type === 'ask_question' && content.questionId && hasTable(getDb(), 'pending_questions')) {
-    const title = content.title as string | undefined;
-    const rawOptions = content.options as unknown;
-    if (!title || !Array.isArray(rawOptions)) {
-      log.error('ask_question missing required title/options — not persisting', {
-        questionId: content.questionId,
-      });
-    } else {
-      const inserted = createPendingQuestion({
-        question_id: content.questionId,
-        session_id: session.id,
-        message_out_id: msg.id,
-        platform_id: msg.platform_id,
-        channel_type: msg.channel_type,
-        thread_id: msg.thread_id,
-        title,
-        options: normalizeOptions(rawOptions as never),
-        created_at: new Date().toISOString(),
-      });
-      if (inserted) {
-        log.info('Pending question created', { questionId: content.questionId, sessionId: session.id });
       }
     }
   }

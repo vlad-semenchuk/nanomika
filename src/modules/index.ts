@@ -13,7 +13,6 @@
  * To add a module: create `src/modules/<name>/index.ts` and append its import
  * below.
  */
-import './interactive/index.js';
 import './scheduling/index.js';
 import './permissions/index.js';
 import './agent-to-agent/index.js';

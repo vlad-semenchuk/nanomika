@@ -19,8 +19,8 @@ function log(msg: string): void {
 // - CronCreate / CronDelete / CronList / ScheduleWakeup: we have durable
 //   scheduling via mcp__nanomika__schedule_task.
 // - AskUserQuestion: SDK returns a placeholder instead of blocking on a
-//   real answer — we have mcp__nanomika__ask_user_question that persists
-//   the question and blocks on the real reply.
+//   real answer, so the agent cannot ask the user a blocking question;
+//   it sends a normal message and waits for the reply.
 // - EnterPlanMode / ExitPlanMode / EnterWorktree / ExitWorktree: Claude
 //   Code UI affordances; in a headless container they'd appear stuck.
 const SDK_DISALLOWED_TOOLS = [

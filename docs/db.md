@@ -2,7 +2,7 @@
 
 Orientation for the data model: the three databases, how they fit together, and the invariants that hold across them. For table-level schemas, follow the links below.
 
-- **[db-central.md](db-central.md)** — every table in `data/v2.db` (identity, wiring, pending questions, container config) plus the migration system.
+- **[db-central.md](db-central.md)** — every table in `data/v2.db` (identity, wiring, container config) plus the migration system.
 - **[db-session.md](db-session.md)** — the per-session `inbound.db` + `outbound.db` pair, seq parity, and session folder layout.
 
 Related: [architecture.md](architecture.md) for the high-level design; [api-details.md](api-details.md) for inbound/outbound message content shapes; [isolation-model.md](isolation-model.md) for channel-to-agent wiring modes.
@@ -55,7 +55,6 @@ Path helpers: `sessionDir()`, `inboundDbPath()`, `outboundDbPath()`, `heartbeatP
 | Channel wiring, routing rules | central | Admin plane |
 | Destination ACL | central (+ projection per session) | Source of truth centrally; fast local lookup per session |
 | Session registry (ids, status) | central | Host orchestrates lifecycle |
-| Pending questions | central | Survive container restarts, admin-visible |
 | Container runtime config | central (`container_configs`) | Admin plane; materialized to `groups/<folder>/container.json` at spawn |
 | Dropped-message audit | central | Global ops view |
 | Inbound messages, retry state | session `inbound.db` | Per-session workload; host is sole writer |
@@ -104,7 +103,6 @@ These rules are enforced by convention in `src/session-manager.ts`, `src/db/sess
 | `user_roles` | central | `src/modules/permissions/db/user-roles.ts` (`src/bootstrap.ts`), `ncl roles` | `src/modules/permissions/access.ts`, `src/command-gate.ts` |
 | `agent_group_members` | central | `src/modules/permissions/db/agent-group-members.ts`, `ncl members` | membership checks |
 | `sessions` | central | `src/db/sessions.ts`, `src/session-manager.ts` | delivery, sweep, container runner |
-| `pending_questions` | central | `createPendingQuestion()` in `src/db/sessions.ts`, called from `src/delivery.ts` when an `ask_question` card is delivered | `src/modules/interactive/index.ts`, `getAskQuestionRender()` |
 | `agent_destinations` | central | `src/modules/agent-to-agent/db/agent-destinations.ts` (`createMessagingGroupAgent()`, `create_agent`), `ncl destinations`, migration `agent-destinations` backfill | `writeDestinations()`, delivery ACL |
 | `unregistered_senders` | central | `src/db/dropped-messages.ts` | `ncl dropped-messages` |
 | `container_configs` | central | `src/db/container-configs.ts` (`src/group-init.ts`, `src/container-runner.ts`), `ncl groups config` | `src/container-config.ts`, `src/claude-md-compose.ts` |

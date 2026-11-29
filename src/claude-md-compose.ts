@@ -76,7 +76,7 @@ export function composeGroupClaudeMd(group: AgentGroup): void {
 
   // Built-in module fragments — every MCP tool source file that ships a
   // sibling `<name>.instructions.md`. These describe how the agent should
-  // use that module's MCP tools (schedule_task, ask_user_question, etc.).
+  // use that module's MCP tools (schedule_task, etc.).
   const mcpToolsHostDir = path.join(process.cwd(), MCP_TOOLS_HOST_SUBPATH);
   if (fs.existsSync(mcpToolsHostDir)) {
     for (const entry of fs.readdirSync(mcpToolsHostDir)) {
