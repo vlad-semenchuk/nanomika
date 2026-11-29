@@ -1,21 +1,19 @@
 /**
- * Typing indicator refresh — default module.
+ * Typing indicator refresh.
  *
  * Most platforms expire a typing indicator after 5–10s, so a one-shot
  * call on message arrival goes stale long before the agent finishes
- * thinking. This module keeps it alive by re-firing `setTyping` on a
+ * thinking. This keeps it alive by re-firing `setTyping` on a
  * short interval — but only while the agent is actually WORKING, gated
  * on the heartbeat file's mtime after an initial grace period.
  *
  * After delivering a user-facing message, the refresh is paused for
  * POST_DELIVERY_PAUSE_MS so the client-side indicator can visually
  * clear.
- *
- * Imported directly by core (src/router.ts, src/delivery.ts and
- * src/container-runner.ts call into it). No registry, no hook.
  */
 import fs from 'fs';
 
+import { getChannelAdapter } from '../../channels/channel-registry.js';
 import { heartbeatPath } from '../../session-manager.js';
 
 const TYPING_REFRESH_MS = 4000;
@@ -41,10 +39,6 @@ const HEARTBEAT_FRESH_MS = 6000;
  */
 const POST_DELIVERY_PAUSE_MS = 10000;
 
-interface TypingAdapter {
-  setTyping?(channelType: string, platformId: string, threadId: string | null): Promise<void>;
-}
-
 interface TypingTarget {
   agentId: string;
   channelType: string;
@@ -55,23 +49,11 @@ interface TypingTarget {
   pausedUntil: number; // epoch ms; 0 = not paused
 }
 
-let adapter: TypingAdapter | null = null;
 const typingRefreshers = new Map<string, TypingTarget>();
-
-/**
- * Bind the typing module to the channel delivery adapter so it can
- * call `setTyping`. Called once by `src/delivery.ts` inside
- * `setDeliveryAdapter`. Passing a fresh adapter replaces the prior
- * binding and leaves active refreshers in place (they'll use the
- * new adapter on their next tick).
- */
-export function setTypingAdapter(a: TypingAdapter): void {
-  adapter = a;
-}
 
 async function triggerTyping(channelType: string, platformId: string, threadId: string | null): Promise<void> {
   try {
-    await adapter?.setTyping?.(channelType, platformId, threadId);
+    await getChannelAdapter(channelType)?.setTyping?.(platformId, threadId);
   } catch {
     // Typing is best-effort — don't let it fail delivery or routing.
   }

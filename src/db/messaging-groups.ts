@@ -103,7 +103,7 @@ export function createMessagingGroupAgent(mga: MessagingGroupAgent): void {
   // message) at which point spawnContainer's writeDestinations call
   // refreshes from central. If you call this from code that runs INSIDE
   // the host process and need the refresh to happen immediately,
-  // explicitly call the module's `writeDestinations(mga.agent_id,
+  // explicitly call `writeDestinations(mga.agent_id,
   // <sessionId>)` afterwards.
   const existing = getDestinationByTarget(mga.agent_id, 'channel', mga.messaging_group_id);
   if (existing) return;

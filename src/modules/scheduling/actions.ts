@@ -4,8 +4,8 @@
  * The container can't write to inbound.db (host-owned). When the agent calls
  * schedule_task / cancel_task / etc. via MCP, the container writes a
  * `kind='system'` outbound message with an `action` field. The delivery path
- * reaches into this module via the delivery-action registry and we apply the
- * change to inbound.db here.
+ * dispatches to these handlers (see DELIVERY_ACTIONS in src/delivery.ts) and
+ * we apply the change to inbound.db here.
  */
 import type Database from 'better-sqlite3';
 

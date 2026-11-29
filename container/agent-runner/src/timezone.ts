@@ -1,9 +1,9 @@
 /**
- * Timezone utilities — mirror of src/timezone.ts (host).
+ * Timezone utilities.
  *
- * The container can't import from src/ (separate tsconfig, different runtime).
- * Kept deliberately byte-aligned with the host module so behaviour is the
- * same on both sides of the session-DB boundary.
+ * The container can't import from src/ (separate tsconfig, different runtime),
+ * so `isValidTimezone` is duplicated from src/config.ts. Keep the two in
+ * step so behaviour is the same on both sides of the session-DB boundary.
  *
  * TIMEZONE is resolved once at module load from process.env.TZ (which the host
  * sets from its own TIMEZONE constant when spawning the container; see

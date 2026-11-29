@@ -8,15 +8,10 @@ import fs from 'fs';
 import path from 'path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-import {
-  initTestDb,
-  closeDb,
-  getDb,
-  runMigrations,
-  createAgent,
-  createMessagingGroup,
-  createMessagingGroupAgent,
-} from '../db/index.js';
+import { initTestDb, closeDb, getDb } from '../db/connection.js';
+import { runMigrations } from '../db/migrations/index.js';
+import { createAgent } from '../db/agents.js';
+import { createMessagingGroup, createMessagingGroupAgent } from '../db/messaging-groups.js';
 import {
   resolveSession,
   writeSessionMessage,

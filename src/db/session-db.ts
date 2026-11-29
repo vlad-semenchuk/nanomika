@@ -117,7 +117,7 @@ export function replaceDestinations(db: Database.Database, entries: DestinationR
 /**
  * Next even seq number for host-owned inbound.db.
  *
- * Exported so the scheduling module's task helpers can maintain the
+ * Exported so the scheduling task helpers can maintain the
  * host-writes-even-seq invariant without duplicating the logic. Not part of
  * the general public API — imported by `src/modules/scheduling/db.ts` only.
  */

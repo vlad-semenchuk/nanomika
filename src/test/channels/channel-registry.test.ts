@@ -125,8 +125,10 @@ describe('channel + router integration', () => {
     if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
     fs.mkdirSync(TEST_DIR, { recursive: true });
 
-    const { initTestDb, runMigrations, createAgent, createMessagingGroup, createMessagingGroupAgent } =
-      await import('../../db/index.js');
+    const { initTestDb } = await import('../../db/connection.js');
+    const { runMigrations } = await import('../../db/migrations/index.js');
+    const { createAgent } = await import('../../db/agents.js');
+    const { createMessagingGroup, createMessagingGroupAgent } = await import('../../db/messaging-groups.js');
     const db = initTestDb();
     runMigrations(db);
 
@@ -160,7 +162,7 @@ describe('channel + router integration', () => {
   });
 
   afterEach(async () => {
-    const { closeDb } = await import('../../db/index.js');
+    const { closeDb } = await import('../../db/connection.js');
     closeDb();
     if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
   });
@@ -198,8 +200,7 @@ describe('channel + router integration', () => {
     expect(JSON.parse(rows[0].content).text).toBe('Hello from adapter');
   });
 
-  it('should deliver outbound message through delivery adapter bridge', async () => {
-    const { setDeliveryAdapter } = await import('../../delivery.js');
+  it('should deliver outbound message through the registered adapter', async () => {
     const { getChannelAdapter, registerChannelAdapter, initChannelAdapters } =
       await import('../../channels/channel-registry.js');
 
@@ -213,15 +214,6 @@ describe('channel + router integration', () => {
       onInbound: () => {},
       onInboundEvent: () => {},
     }));
-
-    // Set up delivery adapter bridge (same pattern as index.ts)
-    setDeliveryAdapter({
-      async deliver(channelType, platformId, threadId, kind, content) {
-        const adapter = getChannelAdapter(channelType);
-        if (!adapter) return undefined;
-        return adapter.deliver(platformId, threadId, { kind, content: JSON.parse(content) });
-      },
-    });
 
     // Simulate delivery
     const adapter = getChannelAdapter('mock');

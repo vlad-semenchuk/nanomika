@@ -176,9 +176,8 @@ export function initSessionFolder(agentId: string, sessionId: string): void {
  * for outbound messages when the agent doesn't specify an explicit destination.
  * Derived from session.messaging_group_id → messaging_groups row + session.thread_id.
  *
- * Called on every container wake alongside the agent-to-agent module's
- * writeDestinations() so the latest routing is always in
- * place, including after admin rewiring.
+ * Called on every container wake alongside agent-to-agent's
+ * writeDestinations() so the latest routing is always in place, including after admin rewiring.
  */
 export function writeSessionRouting(agentId: string, sessionId: string): void {
   const dbPath = inboundDbPath(agentId, sessionId);

@@ -31,7 +31,9 @@ vi.mock('../../../config.js', async () => {
 
 const TEST_DIR = '/tmp/nanomika-test-cli-agents';
 
-import { initTestDb, closeDb, runMigrations, createAgent, getDb } from '../../../db/index.js';
+import { initTestDb, closeDb, getDb } from '../../../db/connection.js';
+import { runMigrations } from '../../../db/migrations/index.js';
+import { createAgent } from '../../../db/agents.js';
 import { ensureContainerConfig } from '../../../db/container-configs.js';
 import { createSession } from '../../../db/sessions.js';
 import { dispatch } from '../../../cli/dispatch.js';

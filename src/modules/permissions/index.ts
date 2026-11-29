@@ -1,29 +1,26 @@
 /**
- * Permissions module — sender resolution + access gate.
+ * Permissions — sender resolution and access gates, called by the router.
  *
- * Registers two hooks into the core router:
- *   1. setSenderResolver — runs before agent resolution. Parses the payload,
- *      derives a namespaced user id, and upserts the `users` row on first
- *      sight. Returns null when the payload doesn't carry enough to identify
- *      a sender.
- *   2. setAccessGate — runs after agent resolution. Enforces the
- *      unknown_sender_policy (strict/public) and the
- *      owner/global-admin/scoped-admin/member access hierarchy. Records its
- *      own `dropped_messages` row on refusal (structural drops are recorded
- *      by core).
- *
- * Without this module: sender resolution is a no-op (userId=null); the
- * access gate is not registered and core defaults to allow-all.
+ *   - resolveSender runs before agent resolution. Parses the payload, derives
+ *     a namespaced user id, and upserts the `users` row on first sight.
+ *     Returns null when the payload doesn't carry enough to identify a sender.
+ *   - checkAccess runs after agent resolution. Enforces the
+ *     unknown_sender_policy (strict/public) and the
+ *     owner/global-admin/scoped-admin/member access hierarchy. Records its
+ *     own `dropped_messages` row on refusal (structural drops are recorded
+ *     by the router).
+ *   - checkSenderScope enforces the per-wiring `sender_scope`.
  */
 import { recordDroppedMessage } from '../../db/dropped-messages.js';
-import { setAccessGate, setSenderResolver, setSenderScopeGate, type AccessGateResult } from '../../router.js';
 import type { InboundEvent } from '../../channels/adapter.js';
 import { log } from '../../log.js';
 import type { MessagingGroup, MessagingGroupAgent } from '../../types.js';
 import { canAccessAgent } from './access.js';
 import { getUser, upsertUser } from './db/users.js';
 
-function extractAndUpsertUser(event: InboundEvent): string | null {
+export type AccessGateResult = { allowed: true } | { allowed: false; reason: string };
+
+export function resolveSender(event: InboundEvent): string | null {
   let content: Record<string, unknown>;
   try {
     content = JSON.parse(event.message.content) as Record<string, unknown>;
@@ -84,9 +81,13 @@ function recordUnknownSender(
   });
 }
 
-setSenderResolver(extractAndUpsertUser);
-
-setAccessGate((event, userId, mg, agentId): AccessGateResult => {
+/** Runs after agent resolution; the policy decision can branch on the target agent. */
+export function checkAccess(
+  event: InboundEvent,
+  userId: string | null,
+  mg: MessagingGroup,
+  agentId: string,
+): AccessGateResult {
   // Public channels skip the access check entirely.
   if (mg.unknown_sender_policy === 'public') {
     return { allowed: true };
@@ -104,7 +105,7 @@ setAccessGate((event, userId, mg, agentId): AccessGateResult => {
 
   recordUnknownSender(mg, userId, agentId, decision.reason, event);
   return { allowed: false, reason: decision.reason };
-});
+}
 
 /**
  * Per-wiring sender-scope enforcement. Stricter than the messaging-group
@@ -114,12 +115,10 @@ setAccessGate((event, userId, mg, agentId): AccessGateResult => {
  * 'all' is a no-op; any sender passes. 'known' requires a userId that
  * canAccessAgent accepts (owner, admin, or agent member).
  */
-setSenderScopeGate(
-  (_event: InboundEvent, userId: string | null, _mg: MessagingGroup, agent: MessagingGroupAgent): AccessGateResult => {
-    if (agent.sender_scope === 'all') return { allowed: true };
-    if (!userId) return { allowed: false, reason: 'unknown_user_scope' };
-    const decision = canAccessAgent(userId, agent.agent_id);
-    if (decision.allowed) return { allowed: true };
-    return { allowed: false, reason: `sender_scope_${decision.reason}` };
-  },
-);
+export function checkSenderScope(userId: string | null, agent: MessagingGroupAgent): AccessGateResult {
+  if (agent.sender_scope === 'all') return { allowed: true };
+  if (!userId) return { allowed: false, reason: 'unknown_user_scope' };
+  const decision = canAccessAgent(userId, agent.agent_id);
+  if (decision.allowed) return { allowed: true };
+  return { allowed: false, reason: `sender_scope_${decision.reason}` };
+}

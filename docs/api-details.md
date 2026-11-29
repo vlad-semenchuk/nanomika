@@ -102,7 +102,7 @@ Inbound attachments carrying base64 `data` are saved by the host to the session'
 { "action": "cancel_task", "taskId": "msg-1712345678-ab12cd" }
 ```
 
-Registered system actions: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (`src/modules/scheduling/`), and `create_agent` (`src/modules/agent-to-agent/`).
+System actions, dispatched by `DELIVERY_ACTIONS` in `src/delivery.ts`: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (`src/modules/scheduling/`), and `create_agent` (`src/modules/agent-to-agent/`).
 
 ## Host Delivery Logic
 
@@ -112,7 +112,7 @@ Registered system actions: `schedule_task`, `cancel_task`, `pause_task`, `resume
 async function deliverMessage(msg, session, inDb) {
   const content = JSON.parse(msg.content);
 
-  // System actions — handled by the action registered via registerDeliveryAction()
+  // System actions — dispatched through DELIVERY_ACTIONS
   if (msg.kind === 'system') {
     await handleSystemAction(content, session, inDb);
     return;
@@ -136,4 +136,4 @@ async function deliverMessage(msg, session, inDb) {
 }
 ```
 
-The delivery adapter (`src/index.ts`) looks up the channel adapter by `channel_type` and calls its `deliver()`, which handles operation dispatch internally (post vs edit vs reaction). A thrown error falls into the retry path and eventually marks the message failed.
+`deliverMessage()` looks up the channel adapter by `channel_type` (`getChannelAdapter()`) and calls its `deliver()`, which handles operation dispatch internally (post vs edit vs reaction). A thrown error falls into the retry path and eventually marks the message failed.

@@ -210,7 +210,7 @@ One-shot and recurring tasks use the same tables — no separate scheduler.
 
 **One-shot:** a `kind: 'task'` `messages_in` row with `process_after` and `recurrence = NULL`.
 
-**Recurring:** Same, plus a `recurrence` cron expression (evaluated in the configured timezone). Each host sweep, for every `completed` row that still has a `recurrence`, the scheduling module (`src/modules/scheduling/recurrence.ts`) inserts a new pending row with `process_after` set to the next cron occurrence after the current time, copies `series_id` forward, and clears `recurrence` on the original.
+**Recurring:** Same, plus a `recurrence` cron expression (evaluated in the configured timezone). Each host sweep, for every `completed` row that still has a `recurrence`, `src/modules/scheduling/recurrence.ts` inserts a new pending row with `process_after` set to the next cron occurrence after the current time, copies `series_id` forward, and clears `recurrence` on the original.
 
 **Host sweep** (every 60s across all active sessions, `src/host-sweep.ts`):
 
@@ -261,7 +261,7 @@ Output `kind` determines how the host handles the row.
 { "text": "LGTM, merging now" }
 ```
 
-**`system`** — host action request. Host reads it, dispatches to the handler registered for `action` with `registerDeliveryAction()`, validates permissions, and executes. Registered actions: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (scheduling module), `create_agent` (agent-to-agent module).
+**`system`** — host action request. Host reads it, dispatches to the handler for `action` (`DELIVERY_ACTIONS` in `src/delivery.ts`), validates permissions, and executes. Registered actions: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (`src/modules/scheduling/actions.ts`), `create_agent` (`src/modules/agent-to-agent/create-agent.ts`).
 
 ```json
 {
@@ -438,7 +438,7 @@ Two tiers:
 
 ## Flexibility Model
 
-The architecture is **flexible for code changes, not configurable for everything**. Advanced setups use custom routing logic and host-side hooks — not database config columns.
+The architecture is **flexible for code changes, not configurable for everything**. Advanced setups change the routing code — not database config columns.
 
 ### Code Structure for Customization
 
@@ -452,7 +452,7 @@ NanoMika is customized by changing its code. The code is structured so that:
 
 4. **Don't over-split.** A simple change (e.g., adding a new message kind) shouldn't require edits across 5 files. Group related logic together.
 
-5. **Registration patterns over switch statements.** Channels (`registerChannelAdapter`), MCP tools (`registerTools`), host modules, and delivery actions (`registerDeliveryAction`) use registration patterns. Adding one means adding a file and a registration call — not editing a central switch statement.
+5. **Registration for channels and MCP tools, direct calls for host features.** Channels (`registerChannelAdapter`) and MCP tools (`registerTools`) register themselves on import. Host features (permissions, scheduling, agent-to-agent, typing) are imported and called directly by the router, delivery and sweep code, so a missing import fails at build time.
 
 **Practical example:** Adding a new channel requires:
 
@@ -500,17 +500,16 @@ src/db/
   container-configs.ts       ← CRUD for container_configs
   dropped-messages.ts        ← audit log of dropped messages
   session-db.ts              ← inbound.db / outbound.db helpers
-  index.ts                   ← barrel: re-exports
 ```
 
-Module-owned tables have their CRUD inside the module (e.g. `src/modules/permissions/db/`, `src/modules/agent-to-agent/db/`).
+Feature-owned tables have their CRUD next to the feature (e.g. `src/modules/permissions/db/`, `src/modules/agent-to-agent/db/`).
 
 **Principles:**
 
 - **Split by entity, not by layer.** Each entity file has its own CRUD functions. A change that adds a column to messaging_groups edits `messaging-groups.ts` — doesn't touch sessions or agents.
 - **Migrations define the central schema.** They are append-only files; [db-central.md](db-central.md) describes the resulting tables. The per-session schemas are plain constants in `schema.ts`.
 - **Migration runner.** A `schema_version` table records applied migrations. On startup, the runner applies pending migrations in order. Each migration is a function: `(db: Database) => void`.
-- **Modules add migrations.** A module that needs a new table adds its own migration file to the same list.
+- **Feature tables use the same list.** A feature that needs a new table adds its own migration file.
 
 **Agent-runner session DB** uses the same pattern but lighter — no migrations needed since session DBs are created fresh by the host:
 
@@ -624,7 +623,7 @@ CREATE INDEX idx_sessions_agent ON sessions(agent_id);
 CREATE INDEX idx_sessions_lookup ON sessions(messaging_group_id, thread_id);
 ```
 
-Other tables: `agent_destinations` (agent-to-agent module), `unregistered_senders` (dropped-message audit), `schema_version`.
+Other tables: `agent_destinations` (agent-to-agent), `unregistered_senders` (dropped-message audit), `schema_version`.
 
 ### Container lifecycle states
 

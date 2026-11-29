@@ -15,7 +15,9 @@ vi.mock('../config.js', async () => {
 });
 
 import { bootstrapFirstAgent } from '../bootstrap.js';
-import { closeDb, createAgent, getAllAgents, getDb, initTestDb, runMigrations } from '../db/index.js';
+import { closeDb, getDb, initTestDb } from '../db/connection.js';
+import { createAgent, getAllAgents } from '../db/agents.js';
+import { runMigrations } from '../db/migrations/index.js';
 import { getMessagingGroupAgents, getMessagingGroupByPlatform } from '../db/messaging-groups.js';
 import { getUser } from '../modules/permissions/db/users.js';
 import type { UserRole } from '../types.js';

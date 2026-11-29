@@ -169,11 +169,8 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     // Pre-task scripts: for any task rows with a `script`, run it before the
     // provider call. Scripts returning wakeAgent=false (or erroring) gate
     // their own task row only — surviving messages still go to the agent.
-    // Without the scheduling module, the marker block is empty, `keep`
-    // falls back to `normalMessages`, and no gating happens.
     let keep: MessageInRow[] = normalMessages;
     let skipped: string[] = [];
-    // MODULE-HOOK:scheduling-pre-task:start
     const { applyPreTaskScripts } = await import('./scheduling/task-script.js');
     const preTask = await applyPreTaskScripts(normalMessages);
     keep = preTask.keep;
@@ -182,7 +179,6 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
       markCompleted(skipped);
       log(`Pre-task script skipped ${skipped.length} task(s): ${skipped.join(', ')}`);
     }
-    // MODULE-HOOK:scheduling-pre-task:end
 
     if (keep.length === 0) {
       log(`All ${normalMessages.length} non-command message(s) gated by script, skipping query`);
@@ -346,10 +342,9 @@ async function processQuery(
         // Run pre-task scripts on follow-ups too — without this, a task that
         // arrives during an active query (e.g. a */10 monitoring cron) bypasses
         // its script gate and always wakes the agent, defeating the gate.
-        // Mirrors the initial-batch hook above.
+        // Mirrors the initial-batch gate above.
         let keep = newMessages;
         let skipped: string[] = [];
-        // MODULE-HOOK:scheduling-pre-task-followup:start
         const { applyPreTaskScripts } = await import('./scheduling/task-script.js');
         const preTask = await applyPreTaskScripts(newMessages);
         keep = preTask.keep;
@@ -358,7 +353,6 @@ async function processQuery(
           markCompleted(skipped);
           log(`Pre-task script skipped ${skipped.length} follow-up task(s): ${skipped.join(', ')}`);
         }
-        // MODULE-HOOK:scheduling-pre-task-followup:end
 
         if (keep.length === 0) return;
         // Re-check done — the outer query may have finished while the script

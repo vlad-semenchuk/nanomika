@@ -58,7 +58,7 @@ For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the
 | `src/credential-proxy.ts`                                | Host HTTP proxy that adds the real Anthropic credential to container requests                                                            |
 | `src/command-gate.ts`                                    | Router-side slash-command gate — checks `user_roles` for admin commands                                                                  |
 | `src/agent-init.ts`                                      | Per-agent filesystem scaffold                                                                                                      |
-| `src/claude-md-compose.ts`                               | Composes the `CLAUDE.md` an agent sees from `container/CLAUDE.md` and module fragments                                                   |
+| `src/claude-md-compose.ts`                               | Composes the `CLAUDE.md` an agent sees from `container/CLAUDE.md` and the MCP tool fragments                                                   |
 | `src/container-config.ts`, `src/db/container-configs.ts` | Per-agent container config: DB rows, materialized to `agents/<folder>/container.json` at spawn                                           |
 | `src/container-restart.ts`                               | Kill + on-wake respawn for agent containers                                                                                        |
 | `src/channels/`                                          | Channel adapters (`cli.ts`), the registry                                                                                                |

@@ -1,19 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 
+import { initTestDb, getDb, closeDb } from '../../db/connection.js';
+import { runMigrations } from '../../db/migrations/index.js';
+import { createAgent, getAgent, getAgentByFolder, getAllAgents } from '../../db/agents.js';
 import {
-  initTestDb,
-  getDb,
-  closeDb,
-  runMigrations,
-  createAgent,
-  getAgent,
-  getAgentByFolder,
-  getAllAgents,
   createMessagingGroup,
   getMessagingGroup,
   getMessagingGroupByPlatform,
   createMessagingGroupAgent,
   getMessagingGroupAgents,
+} from '../../db/messaging-groups.js';
+import {
   createSession,
   getSession,
   findSession,
@@ -21,7 +18,7 @@ import {
   getActiveSessions,
   getRunningSessions,
   updateSession,
-} from '../../db/index.js';
+} from '../../db/sessions.js';
 
 function now() {
   return new Date().toISOString();

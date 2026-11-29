@@ -23,8 +23,16 @@ import {
 import { log } from './log.js';
 import { clearOutbox, openInboundDb, openOutboundDb, readOutboxFiles } from './session-manager.js';
 import { routeAgentMessage } from './modules/agent-to-agent/agent-route.js';
-import { pauseTypingRefreshAfterDelivery, setTypingAdapter } from './modules/typing/index.js';
-import type { OutboundFile } from './channels/adapter.js';
+import { handleCreateAgent } from './modules/agent-to-agent/create-agent.js';
+import {
+  handleCancelTask,
+  handlePauseTask,
+  handleResumeTask,
+  handleScheduleTask,
+  handleUpdateTask,
+} from './modules/scheduling/actions.js';
+import { pauseTypingRefreshAfterDelivery } from './modules/typing/index.js';
+import { getChannelAdapter } from './channels/channel-registry.js';
 import type { Session } from './types.js';
 
 const ACTIVE_POLL_MS = 1000;
@@ -49,28 +57,8 @@ const deliveryAttempts = new Map<string, number>();
  */
 const inflightDeliveries = new Set<string>();
 
-export interface ChannelDeliveryAdapter {
-  deliver(
-    channelType: string,
-    platformId: string,
-    threadId: string | null,
-    kind: string,
-    content: string,
-    files?: OutboundFile[],
-  ): Promise<string | undefined>;
-  setTyping?(channelType: string, platformId: string, threadId: string | null): Promise<void>;
-}
-
-let deliveryAdapter: ChannelDeliveryAdapter | null = null;
 let activePolling = false;
 let sweepPolling = false;
-
-export function setDeliveryAdapter(adapter: ChannelDeliveryAdapter): void {
-  deliveryAdapter = adapter;
-  // Forward to the typing module so it can fire setTyping on its own
-  // interval. Direct call, not a registry — typing is a default module.
-  setTypingAdapter(adapter);
-}
 
 /** Start the active container poll loop (~1s). */
 export function startActiveDeliveryPoll(): void {
@@ -216,11 +204,6 @@ async function deliverMessage(
   session: Session,
   inDb: Database.Database,
 ): Promise<string | undefined> {
-  if (!deliveryAdapter) {
-    log.warn('No delivery adapter configured, dropping message', { id: msg.id });
-    return;
-  }
-
   const content = JSON.parse(msg.content);
 
   // System actions — handle internally (schedule_task, cancel_task, etc.)
@@ -229,7 +212,7 @@ async function deliverMessage(
     return;
   }
 
-  // Agent-to-agent — route to target session via the agent-to-agent module.
+  // Agent-to-agent — route to target session to the target session.
   if (msg.channel_type === 'agent') {
     await routeAgentMessage(msg, session);
     return;
@@ -283,14 +266,12 @@ async function deliverMessage(
       ? readOutboxFiles(session.agent_id, session.id, msg.id, content.files as string[])
       : undefined;
 
-  const platformMsgId = await deliveryAdapter.deliver(
-    msg.channel_type,
-    msg.platform_id,
-    msg.thread_id,
-    msg.kind,
-    msg.content,
-    files,
-  );
+  const adapter = getChannelAdapter(msg.channel_type);
+  if (!adapter) {
+    log.warn('No adapter for channel type', { channelType: msg.channel_type });
+    return;
+  }
+  const platformMsgId = await adapter.deliver(msg.platform_id, msg.thread_id, { kind: msg.kind, content, files });
   log.info('Message delivered', {
     id: msg.id,
     channelType: msg.channel_type,
@@ -304,33 +285,21 @@ async function deliverMessage(
   return platformMsgId;
 }
 
-/**
- * Delivery action registry.
- *
- * Modules register handlers for system-kind outbound message actions via
- * `registerDeliveryAction`. Core checks the registry first in
- * `handleSystemAction` and falls through to the inline switch when no
- * handler is registered. The switch will shrink as modules are extracted
- * (scheduling, agent-to-agent) and eventually only its default
- * branch remains.
- *
- * Default when no handler registered and the switch doesn't match: log
- * "Unknown system action" and return.
- */
-export type DeliveryActionHandler = (
+type DeliveryActionHandler = (
   content: Record<string, unknown>,
   session: Session,
   inDb: Database.Database,
 ) => Promise<void>;
 
-const actionHandlers = new Map<string, DeliveryActionHandler>();
-
-export function registerDeliveryAction(action: string, handler: DeliveryActionHandler): void {
-  if (actionHandlers.has(action)) {
-    log.warn('Delivery action handler overwritten', { action });
-  }
-  actionHandlers.set(action, handler);
-}
+/** System-kind outbound message actions, keyed by `content.action`. */
+const DELIVERY_ACTIONS: Record<string, DeliveryActionHandler> = {
+  schedule_task: handleScheduleTask,
+  cancel_task: handleCancelTask,
+  pause_task: handlePauseTask,
+  resume_task: handleResumeTask,
+  update_task: handleUpdateTask,
+  create_agent: handleCreateAgent,
+};
 
 /**
  * Handle system actions from the container agent.
@@ -345,9 +314,9 @@ async function handleSystemAction(
   const action = content.action as string;
   log.info('System action from agent', { sessionId: session.id, action });
 
-  const registered = actionHandlers.get(action);
-  if (registered) {
-    await registered(content, session, inDb);
+  const handler = Object.hasOwn(DELIVERY_ACTIONS, action) ? DELIVERY_ACTIONS[action] : undefined;
+  if (handler) {
+    await handler(content, session, inDb);
     return;
   }
 

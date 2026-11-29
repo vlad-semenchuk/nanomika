@@ -3,7 +3,9 @@
  */
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 
-import { closeDb, createAgent, getDb, initTestDb, runMigrations } from '../../../db/index.js';
+import { closeDb, getDb, initTestDb } from '../../../db/connection.js';
+import { createAgent } from '../../../db/agents.js';
+import { runMigrations } from '../../../db/migrations/index.js';
 import { canAccessAgent } from '../../../modules/permissions/access.js';
 import { isMember } from '../../../modules/permissions/db/agent-members.js';
 import { upsertUser } from '../../../modules/permissions/db/users.js';

@@ -5,15 +5,11 @@
  * resolve/pick agent → access gate → resolve/create session → write
  * messages_in → wake container.
  *
- * Two module hooks (registered by the permissions module):
- *   - `setSenderResolver` runs BEFORE agent resolution so user rows get
- *     upserted even if the message ends up dropped by agent wiring.
- *     Without the module, userId is null and downstream code tolerates it.
- *   - `setAccessGate` runs AFTER agent resolution so policy decisions can
- *     branch on the target agent. Without the module, access is
- *     allow-all.
+ * The sender resolver runs BEFORE agent resolution so user rows get upserted
+ * even if the message ends up dropped by agent wiring. The access gate runs
+ * AFTER agent resolution so policy decisions can branch on the target agent.
  *
- * `dropped_messages` is core audit infra. Core writes rows for structural
+ * `dropped_messages` is audit infra. The router writes rows for structural
  * drops (no agent wired, no trigger match); the access gate writes rows
  * for policy refusals.
  */
@@ -27,6 +23,7 @@ import {
   getMessagingGroupWithAgentCount,
 } from './db/messaging-groups.js';
 import { findSessionForAgent } from './db/sessions.js';
+import { checkAccess, checkSenderScope, resolveSender } from './modules/permissions/index.js';
 import { startTypingRefresh, stopTypingRefresh } from './modules/typing/index.js';
 import { log } from './log.js';
 import { resolveSession, writeSessionMessage, writeOutboundDirect } from './session-manager.js';
@@ -37,75 +34,6 @@ import type { InboundEvent } from './channels/adapter.js';
 
 function generateId(): string {
   return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-/**
- * Sender-resolver hook. Runs before agent resolution.
- *
- * The permissions module registers this to extract the sender's namespaced
- * user id and upsert the users row. Returns null when the payload doesn't
- * carry enough info to identify a sender. Without the hook, every message
- * arrives at the gate with userId=null.
- */
-export type SenderResolverFn = (event: InboundEvent) => string | null;
-
-let senderResolver: SenderResolverFn | null = null;
-
-export function setSenderResolver(fn: SenderResolverFn): void {
-  if (senderResolver) {
-    log.warn('Sender resolver overwritten');
-  }
-  senderResolver = fn;
-}
-
-/**
- * Access-gate hook. Runs after agent resolution.
- *
- * The permissions module registers this; without it, core defaults to
- * allow-all. The gate receives the raw event so it can extract the sender
- * name for audit-trail purposes, and it is responsible for recording its
- * own `dropped_messages` row on refusal (structural drops are already
- * recorded by core before the gate runs).
- */
-export type AccessGateResult = { allowed: true } | { allowed: false; reason: string };
-
-export type AccessGateFn = (
-  event: InboundEvent,
-  userId: string | null,
-  mg: MessagingGroup,
-  agentId: string,
-) => AccessGateResult;
-
-let accessGate: AccessGateFn | null = null;
-
-export function setAccessGate(fn: AccessGateFn): void {
-  if (accessGate) {
-    log.warn('Access gate overwritten');
-  }
-  accessGate = fn;
-}
-
-/**
- * Per-wiring sender-scope hook. Runs alongside the access gate for each
- * agent that would otherwise engage — lets the permissions module enforce
- * `sender_scope='known'` on wirings that are stricter than the messaging
- * group's `unknown_sender_policy`. When the hook isn't registered (module
- * not installed), sender_scope is a no-op.
- */
-export type SenderScopeGateFn = (
-  event: InboundEvent,
-  userId: string | null,
-  mg: MessagingGroup,
-  agent: MessagingGroupAgent,
-) => AccessGateResult;
-
-let senderScopeGate: SenderScopeGateFn | null = null;
-
-export function setSenderScopeGate(fn: SenderScopeGateFn): void {
-  if (senderScopeGate) {
-    log.warn('Sender-scope gate overwritten');
-  }
-  senderScopeGate = fn;
 }
 
 function safeParseContent(raw: string): { text?: string; sender?: string; senderId?: string } {
@@ -186,10 +114,9 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
     return;
   }
 
-  // 2. Sender resolution (permissions module upserts the users row as a
-  //    side effect so later role/access lookups find a real record).
-  //    Without the module, userId is null — downstream tolerates it.
-  const userId: string | null = senderResolver ? senderResolver(event) : null;
+  // 2. Sender resolution (upserts the users row as a side effect so later
+  //    role/access lookups find a real record).
+  const userId: string | null = resolveSender(event);
 
   // 3. Fetch wired agents in full (we already know the count is > 0; now
   //    we need their actual rows for fan-out).
@@ -215,9 +142,9 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
 
     const engages = evaluateEngage(agent, messageText, isMention, mg, event.threadId);
 
-    const accessOk = engages && (!accessGate || accessGate(event, userId, mg, agent.agent_id).allowed);
+    const accessOk = engages && checkAccess(event, userId, mg, agent.agent_id).allowed;
     if (engages && !accessOk) accessRefused = true;
-    const scopeOk = engages && (!senderScopeGate || senderScopeGate(event, userId, mg, agent).allowed);
+    const scopeOk = engages && checkSenderScope(userId, agent).allowed;
 
     if (engages && accessOk && scopeOk) {
       await deliverToAgent(agent, agentRow, mg, event, userId, adapter?.supportsThreads === true, true);

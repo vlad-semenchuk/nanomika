@@ -4,15 +4,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  closeDb,
-  createAgent,
-  createMessagingGroup,
-  createMessagingGroupAgent,
-  getDb,
-  initTestDb,
-  runMigrations,
-} from '../../../db/index.js';
+import { closeDb, getDb, initTestDb } from '../../../db/connection.js';
+import { createAgent } from '../../../db/agents.js';
+import { createMessagingGroup, createMessagingGroupAgent } from '../../../db/messaging-groups.js';
+import { runMigrations } from '../../../db/migrations/index.js';
 import { findSession } from '../../../db/sessions.js';
 import type { InboundEvent } from '../../../channels/adapter.js';
 

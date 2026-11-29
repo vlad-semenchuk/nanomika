@@ -21,6 +21,16 @@ vi.mock('../container-runner.js', () => ({
   buildAgentImage: vi.fn().mockResolvedValue(undefined),
 }));
 
+// The channel registry resolves the adapter by channel type; tests install one
+// fake that stands in for every channel.
+const fake = vi.hoisted(() => ({ adapter: null as unknown }));
+vi.mock('../channels/channel-registry.js', async () => {
+  const actual = await vi.importActual<typeof import('../channels/channel-registry.js')>(
+    '../channels/channel-registry.js',
+  );
+  return { ...actual, getChannelAdapter: () => fake.adapter };
+});
+
 vi.mock('../config.js', async () => {
   const actual = await vi.importActual<typeof import('../config.js')>('../config.js');
   return {
@@ -32,11 +42,31 @@ vi.mock('../config.js', async () => {
 
 const TEST_DIR = '/tmp/nanomika-test-delivery';
 
-import { initTestDb, closeDb, runMigrations, createAgent, createMessagingGroup } from '../db/index.js';
+import { initTestDb, closeDb } from '../db/connection.js';
+import { runMigrations } from '../db/migrations/index.js';
+import { createAgent } from '../db/agents.js';
+import { createMessagingGroup } from '../db/messaging-groups.js';
 import { getDeliveredIds } from '../db/session-db.js';
 import { resolveSession, outboundDbPath, openInboundDb } from '../session-manager.js';
-import { deliverSessionMessages, setDeliveryAdapter } from '../delivery.js';
+import { deliverSessionMessages } from '../delivery.js';
 import { sweepSessionOrWait } from '../host-sweep.js';
+
+interface FakeDelivery {
+  deliver(
+    channelType: string,
+    platformId: string,
+    threadId: string | null,
+    kind: string,
+    content: string,
+  ): Promise<string | undefined>;
+}
+
+function setDeliveryAdapter(d: FakeDelivery): void {
+  fake.adapter = {
+    deliver: (platformId: string, threadId: string | null, m: { kind: string; content: unknown }) =>
+      d.deliver('telegram', platformId, threadId, m.kind, JSON.stringify(m.content)),
+  };
+}
 
 function now(): string {
   return new Date().toISOString();

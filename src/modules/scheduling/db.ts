@@ -1,8 +1,8 @@
 /**
- * Task DB helpers used by the scheduling module.
+ * Task DB helpers used by scheduling.
  *
- * Tasks are `messages_in` rows with `kind='task'`. This module doesn't own
- * its own table — it piggybacks on the core schema..
+ * Tasks are `messages_in` rows with `kind='task'`. Scheduling doesn't own
+ * its own table — it piggybacks on the session schema.
  *
  * cancel/pause/resume match any live row in the series, not just the exact id.
  * Recurring tasks get a new row per occurrence (see handleRecurrence), all

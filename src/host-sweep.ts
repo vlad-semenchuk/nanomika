@@ -43,6 +43,7 @@ import {
   type ContainerState,
 } from './db/session-db.js';
 import { log } from './log.js';
+import { handleRecurrence } from './modules/scheduling/recurrence.js';
 import { openInboundDb, openOutboundDb, openOutboundDbRw, inboundDbPath, heartbeatPath } from './session-manager.js';
 import { isContainerRunning, killContainer, wakeContainer } from './container-runner.js';
 import type { Session } from './types.js';
@@ -222,7 +223,6 @@ async function sweepSession(session: Session): Promise<void> {
     }
 
     // 5. Recurrence fanout for completed recurring tasks.
-    const { handleRecurrence } = await import('./modules/scheduling/recurrence.js');
     await handleRecurrence(inDb, session);
   } finally {
     inDb.close();
