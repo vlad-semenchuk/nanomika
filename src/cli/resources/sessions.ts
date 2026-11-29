@@ -36,5 +36,5 @@ registerResource({
     { name: 'last_active', type: 'string', description: 'Last message or heartbeat. Used for stale detection.' },
     { name: 'created_at', type: 'string', description: 'Auto-set.', generated: true },
   ],
-  operations: { list: 'open', get: 'open' },
+  operations: { list: true, get: true },
 });

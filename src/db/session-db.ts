@@ -216,7 +216,7 @@ export function syncProcessingAcks(inDb: Database.Database, outDb: Database.Data
   })();
 }
 
-export interface ProcessingClaim {
+interface ProcessingClaim {
   message_id: string;
   status_changed: string;
 }

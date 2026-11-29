@@ -2,24 +2,18 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 import {
   initTestDb,
+  getDb,
   closeDb,
   runMigrations,
   createAgent,
   getAgent,
   getAgentByFolder,
   getAllAgents,
-  updateAgent,
-  deleteAgent,
   createMessagingGroup,
   getMessagingGroup,
   getMessagingGroupByPlatform,
-  updateMessagingGroup,
-  deleteMessagingGroup,
   createMessagingGroupAgent,
   getMessagingGroupAgents,
-  getMessagingGroupAgent,
-  updateMessagingGroupAgent,
-  deleteMessagingGroupAgent,
   createSession,
   getSession,
   findSession,
@@ -27,7 +21,6 @@ import {
   getActiveSessions,
   getRunningSessions,
   updateSession,
-  deleteSession,
 } from '../../db/index.js';
 
 function now() {
@@ -85,18 +78,6 @@ describe('agents', () => {
     expect(getAllAgents()).toHaveLength(2);
   });
 
-  it('should update', () => {
-    createAgent(ag());
-    updateAgent('ag-1', { name: 'Updated' });
-    expect(getAgent('ag-1')!.name).toBe('Updated');
-  });
-
-  it('should delete', () => {
-    createAgent(ag());
-    deleteAgent('ag-1');
-    expect(getAgent('ag-1')).toBeUndefined();
-  });
-
   it('should enforce unique folder', () => {
     createAgent(ag());
     expect(() => createAgent({ ...ag(), id: 'ag-dup' })).toThrow();
@@ -133,18 +114,6 @@ describe('messaging groups', () => {
   it('should enforce unique channel_type + platform_id', () => {
     createMessagingGroup(mg());
     expect(() => createMessagingGroup({ ...mg(), id: 'mg-dup' })).toThrow();
-  });
-
-  it('should update', () => {
-    createMessagingGroup(mg());
-    updateMessagingGroup('mg-1', { name: 'Updated' });
-    expect(getMessagingGroup('mg-1')!.name).toBe('Updated');
-  });
-
-  it('should delete', () => {
-    createMessagingGroup(mg());
-    deleteMessagingGroup('mg-1');
-    expect(getMessagingGroup('mg-1')).toBeUndefined();
   });
 });
 
@@ -208,18 +177,6 @@ describe('messaging group agents', () => {
     expect(() => createMessagingGroupAgent({ ...mga(), id: 'mga-dup' })).toThrow();
   });
 
-  it('should update', () => {
-    createMessagingGroupAgent(mga());
-    updateMessagingGroupAgent('mga-1', { priority: 5 });
-    expect(getMessagingGroupAgent('mga-1')!.priority).toBe(5);
-  });
-
-  it('should delete', () => {
-    createMessagingGroupAgent(mga());
-    deleteMessagingGroupAgent('mga-1');
-    expect(getMessagingGroupAgents('mg-1')).toHaveLength(0);
-  });
-
   it('should enforce foreign key on agent_id', () => {
     expect(() => createMessagingGroupAgent({ ...mga(), agent_id: 'nonexistent' })).toThrow();
   });
@@ -241,7 +198,7 @@ describe('messaging group agents', () => {
     // Re-create the same wiring throws (PK unique), but even if we got the
     // row in some other way (e.g. via createDestination directly followed
     // by createMessagingGroupAgent), we should not end up with two rows.
-    deleteMessagingGroupAgent('mga-1');
+    getDb().prepare('DELETE FROM messaging_group_agents WHERE id = ?').run('mga-1');
     createMessagingGroupAgent(mga());
     expect(getDestinations('ag-1')).toHaveLength(1);
   });
@@ -352,11 +309,5 @@ describe('sessions', () => {
     const result = getSession('sess-1')!;
     expect(result.container_status).toBe('running');
     expect(result.last_active).not.toBeNull();
-  });
-
-  it('should delete', () => {
-    createSession(sess());
-    deleteSession('sess-1');
-    expect(getSession('sess-1')).toBeUndefined();
   });
 });

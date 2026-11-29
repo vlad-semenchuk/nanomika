@@ -24,7 +24,7 @@ export interface ContainerConfigRow {
   updated_at: string;
 }
 
-export type UnknownSenderPolicy = 'strict' | 'public';
+type UnknownSenderPolicy = 'strict' | 'public';
 
 export interface MessagingGroup {
   id: string;
@@ -51,7 +51,7 @@ export interface User {
   created_at: string;
 }
 
-export type UserRoleKind = 'owner' | 'admin';
+type UserRoleKind = 'owner' | 'admin';
 
 /**
  * Role grant. Owner is always global. Admin is either global
@@ -75,9 +75,9 @@ export interface AgentMember {
   added_at: string;
 }
 
-export type EngageMode = 'pattern' | 'mention' | 'mention-sticky';
-export type SenderScope = 'all' | 'known';
-export type IgnoredMessagePolicy = 'drop' | 'accumulate';
+type EngageMode = 'pattern' | 'mention' | 'mention-sticky';
+type SenderScope = 'all' | 'known';
+type IgnoredMessagePolicy = 'drop' | 'accumulate';
 
 export interface MessagingGroupAgent {
   id: string;

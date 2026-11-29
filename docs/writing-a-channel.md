@@ -84,10 +84,6 @@ function createAdapter(): ChannelAdapter {
       server = null;
     },
 
-    isConnected(): boolean {
-      return server !== null;
-    },
-
     async deliver(platformId: string, _threadId: string | null, message: OutboundMessage): Promise<string | undefined> {
       const content = message.content as { text?: unknown; markdown?: unknown } | undefined;
       const text = typeof content?.text === 'string' ? content.text : content?.markdown;
@@ -147,7 +143,7 @@ pnpm run ncl destinations add --agent-id <ag-…> --local-name demo2 \
 
 A factory may return `null`. The host then logs `Channel credentials missing, skipping` and carries on. Use this when the channel needs a token that is not set. Read tokens with `readEnvFile` from `src/env.ts`, for example `readEnvFile(['MYCHANNEL_TOKEN'])` in `src/channels/<name>.ts`, and add the variable to `.env.example`.
 
-If `setup` throws, the host logs `Failed to start channel adapter` and starts without that channel. An error whose `name` is `NetworkError` is retried three times first.
+If `setup` throws, the host logs `Failed to start channel adapter` and starts without that channel.
 
 ### Inbound
 
@@ -198,8 +194,6 @@ Return the platform's id for the message you sent, if it has one. The agent need
 | Method | Use |
 |---|---|
 | `setTyping(platformId, threadId)` | Show a typing indicator while the agent works |
-| `subscribe(platformId, threadId)` | Follow a thread after the first mention, for `mention-sticky` wirings |
-| `resolveChannelName(platformId)` | Return a readable name for a chat |
 
 ### Who may talk to the agent
 

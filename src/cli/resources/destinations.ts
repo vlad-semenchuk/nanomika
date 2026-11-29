@@ -1,13 +1,13 @@
-import { getDb, hasTable } from '../../db/connection.js';
+import { getDb } from '../../db/connection.js';
 import { getSessionsByAgent } from '../../db/sessions.js';
 import { log } from '../../log.js';
+import { writeDestinations } from '../../modules/agent-to-agent/write-destinations.js';
 import { registerResource } from '../crud.js';
 
 /**
  * Project the agent's central `agent_destinations` rows into every active
- * session's `inbound.db`. The agent-to-agent module is optional, so we guard
- * on `hasTable('agent_destinations')` and load `writeDestinations` lazily —
- * same pattern as container-runner.ts on container wake.
+ * session's `inbound.db`, the same projection container-runner.ts writes on
+ * container wake.
  *
  * Called from both `add` and `remove` so the live container picks up the
  * change without waiting for the next spawn. Without this, send_message to
@@ -15,9 +15,7 @@ import { registerResource } from '../crud.js';
  * See the destination-projection invariant in
  * src/modules/agent-to-agent/db/agent-destinations.ts.
  */
-async function projectDestinationsToSessions(agentId: string): Promise<void> {
-  if (!hasTable(getDb(), 'agent_destinations')) return;
-  const { writeDestinations } = await import('../../modules/agent-to-agent/write-destinations.js');
+function projectDestinationsToSessions(agentId: string): void {
   for (const session of getSessionsByAgent(agentId)) {
     try {
       writeDestinations(agentId, session.id);
@@ -59,10 +57,9 @@ registerResource({
     },
     { name: 'created_at', type: 'string', description: 'Auto-set.' },
   ],
-  operations: { list: 'open' },
+  operations: { list: true },
   customOperations: {
     add: {
-      access: 'open',
       description: 'Add a destination for an agent. Use --agent-id, --local-name, --target-type, --target-id.',
       handler: async (args) => {
         const agentId = args.agent_id as string;
@@ -86,7 +83,6 @@ registerResource({
       },
     },
     remove: {
-      access: 'open',
       description: 'Remove a destination from an agent. Use --agent-id and --local-name.',
       handler: async (args) => {
         const agentId = args.agent_id as string;

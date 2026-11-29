@@ -38,7 +38,7 @@ Both are committed. CI installs both with `--frozen-lockfile`, and the Dockerfil
 
 ## Image build surface
 
-`container/Dockerfile` is a single-stage build on `node:24-slim`. Build it with `pnpm run build:image` (runs `container/build.sh`), which tags it `nanomika-agent-<first 8 hex chars of sha1(checkout path)>:latest` — the same name `src/install-slug.ts` computes for the host and spawns (`CONTAINER_IMAGE_BASE` overrides the name in `build.sh`; the host spawns `CONTAINER_IMAGE` instead when that is set).
+`container/Dockerfile` is a single-stage build on `node:24-slim`. Build it with `pnpm run build:image` (runs `container/build.sh`), which tags it `nanomika-agent:latest`, the name `CONTAINER_IMAGE` in `src/config.ts` spawns. Per-agent images with extra packages are tagged `nanomika-agent:<agent-id>`. Spawned containers carry the label `nanomika=1`, which `cleanupOrphans` uses to find them.
 
 - **Pinned ARGs** — `BUN_VERSION`, `CLAUDE_CODE_VERSION`, `PNPM_VERSION`, `AGENT_BROWSER_VERSION`. The base image is pinned by digest. Bump deliberately in PRs.
 - **CJK fonts** — `ARG INSTALL_CJK_FONTS=false`. `container/build.sh` reads `INSTALL_CJK_FONTS` from `.env` and passes it through. Default build saves ~200MB; opt in when the user works with Chinese/Japanese/Korean content.
@@ -48,7 +48,7 @@ Both are committed. CI installs both with `--frozen-lockfile`, and the Dockerfil
 
 ## Session start
 
-`buildContainerArgs` in `src/container-runner.ts` runs `--entrypoint /usr/bin/tini <image> -- bun run /app/src/index.ts`, the same command as the image's `ENTRYPOINT` and `CMD`. It names the entrypoint so a per-agent image or a `CONTAINER_IMAGE` override starts the same way. Stdin is unused; all IO flows through the mounted session DBs.
+`buildContainerArgs` in `src/container-runner.ts` runs `--entrypoint /usr/bin/tini <image> -- bun run /app/src/index.ts`, the same command as the image's `ENTRYPOINT` and `CMD`. It names the entrypoint so a per-agent image starts the same way. Stdin is unused; all IO flows through the mounted session DBs.
 
 ## CI shape
 

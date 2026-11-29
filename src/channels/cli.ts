@@ -122,10 +122,6 @@ function createAdapter(): ChannelAdapter {
       }
     },
 
-    isConnected(): boolean {
-      return server !== null;
-    },
-
     async deliver(platformId, _threadId, message: OutboundMessage): Promise<string | undefined> {
       if (platformId !== PLATFORM_ID) return undefined;
       const text = formatOutbound(message, saveFile);

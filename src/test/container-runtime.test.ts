@@ -25,7 +25,7 @@ import {
   ensureAgentImagePresent,
   cleanupOrphans,
 } from '../container-runtime.js';
-import { CONTAINER_INSTALL_LABEL } from '../config.js';
+import { CONTAINER_LABEL } from '../config.js';
 import { log } from '../log.js';
 
 beforeEach(() => {
@@ -89,10 +89,10 @@ describe('ensureAgentImagePresent', () => {
   it('does nothing when the image exists', () => {
     mockExecSync.mockReturnValueOnce('[]');
 
-    ensureAgentImagePresent('nanomika-agent-abc12345:latest');
+    ensureAgentImagePresent('nanomika-agent:latest');
 
     expect(mockExecSync).toHaveBeenCalledWith(
-      `${CONTAINER_RUNTIME_BIN} image inspect nanomika-agent-abc12345:latest`,
+      `${CONTAINER_RUNTIME_BIN} image inspect nanomika-agent:latest`,
       expect.any(Object),
     );
   });
@@ -103,7 +103,7 @@ describe('ensureAgentImagePresent', () => {
       throw new Error('No such image');
     });
 
-    expect(() => ensureAgentImagePresent('nanomika-agent-abc12345:latest')).toThrow('pnpm run build:image');
+    expect(() => ensureAgentImagePresent('nanomika-agent:latest')).toThrow('pnpm run build:image');
     expect(errSpy.mock.calls.flat().join('\n')).toContain('pnpm run build:image');
     errSpy.mockRestore();
   });
@@ -117,13 +117,13 @@ describe('ensureAgentImagePresent', () => {
 // --- cleanupOrphans ---
 
 describe('cleanupOrphans', () => {
-  it('filters ps by the install label so peers are not reaped', () => {
+  it('filters ps by the nanomika label', () => {
     mockExecSync.mockReturnValueOnce('');
 
     cleanupOrphans();
 
     expect(mockExecSync).toHaveBeenCalledWith(
-      `${CONTAINER_RUNTIME_BIN} ps --filter label=${CONTAINER_INSTALL_LABEL} --format '{{.Names}}'`,
+      `${CONTAINER_RUNTIME_BIN} ps --filter label=${CONTAINER_LABEL} --format '{{.Names}}'`,
       expect.any(Object),
     );
   });

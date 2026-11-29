@@ -1,7 +1,7 @@
 /**
  * CRUD registration helper.
  *
- * Takes a declarative resource definition (table, columns, access levels)
+ * Takes a declarative resource definition (table, columns, enabled operations)
  * and auto-registers list/get/create/update/delete commands in the CLI
  * registry. Column metadata doubles as documentation — `ncl <resource> help`
  * is generated from the same definitions.
@@ -10,13 +10,10 @@ import { randomUUID } from 'crypto';
 
 import { getDb } from '../db/connection.js';
 import { register } from './registry.js';
-import type { CallerContext } from './frame.js';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
-
-export type Access = 'open' | 'hidden';
 
 export interface ColumnDef {
   name: string;
@@ -37,10 +34,9 @@ export interface ColumnDef {
 }
 
 export interface CustomOperation {
-  access: Access;
   description: string;
   args?: ColumnDef[];
-  handler: (args: Record<string, unknown>, ctx: CallerContext) => Promise<unknown>;
+  handler: (args: Record<string, unknown>) => Promise<unknown>;
 }
 
 export interface ResourceDef {
@@ -57,11 +53,11 @@ export interface ResourceDef {
   columns: ColumnDef[];
   /** Which standard CRUD operations are enabled. */
   operations: {
-    list?: Access;
-    get?: Access;
-    create?: Access;
-    update?: Access;
-    delete?: Access;
+    list?: boolean;
+    get?: boolean;
+    create?: boolean;
+    update?: boolean;
+    delete?: boolean;
   };
   /** Non-standard verbs (grant, revoke, add, remove, restart, etc.). */
   customOperations?: Record<string, CustomOperation>;
@@ -75,10 +71,6 @@ const resources = new Map<string, ResourceDef>();
 
 export function getResources(): ResourceDef[] {
   return [...resources.values()].sort((a, b) => a.plural.localeCompare(b.plural));
-}
-
-export function getResource(plural: string): ResourceDef | undefined {
-  return resources.get(plural);
 }
 
 // ---------------------------------------------------------------------------
@@ -227,7 +219,6 @@ export function registerResource(def: ResourceDef): void {
     register({
       name: `${def.plural}-list`,
       description: `List all ${def.plural}.`,
-      access: def.operations.list,
       resource: def.plural,
       parseArgs: (raw) => normalizeArgs(raw),
       handler: genericList(def),
@@ -238,7 +229,6 @@ export function registerResource(def: ResourceDef): void {
     register({
       name: `${def.plural}-get`,
       description: `Get a ${def.name} by ID.`,
-      access: def.operations.get,
       resource: def.plural,
       parseArgs: (raw) => normalizeArgs(raw),
       handler: genericGet(def),
@@ -249,7 +239,6 @@ export function registerResource(def: ResourceDef): void {
     register({
       name: `${def.plural}-create`,
       description: `Create a new ${def.name}.`,
-      access: def.operations.create,
       resource: def.plural,
       parseArgs: (raw) => normalizeArgs(raw),
       handler: genericCreate(def),
@@ -260,7 +249,6 @@ export function registerResource(def: ResourceDef): void {
     register({
       name: `${def.plural}-update`,
       description: `Update a ${def.name}.`,
-      access: def.operations.update,
       resource: def.plural,
       parseArgs: (raw) => normalizeArgs(raw),
       handler: genericUpdate(def),
@@ -271,7 +259,6 @@ export function registerResource(def: ResourceDef): void {
     register({
       name: `${def.plural}-delete`,
       description: `Delete a ${def.name}.`,
-      access: def.operations.delete,
       resource: def.plural,
       parseArgs: (raw) => normalizeArgs(raw),
       handler: genericDelete(def),
@@ -284,10 +271,9 @@ export function registerResource(def: ResourceDef): void {
       register({
         name: `${def.plural}-${verb.replace(/ /g, '-')}`,
         description: op.description,
-        access: op.access,
         resource: def.plural,
         parseArgs: (raw) => normalizeArgs(raw),
-        handler: async (args, ctx) => op.handler(args as Record<string, unknown>, ctx),
+        handler: async (args) => op.handler(args as Record<string, unknown>),
       });
     }
   }

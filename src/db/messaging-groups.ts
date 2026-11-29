@@ -1,20 +1,11 @@
 import type { MessagingGroup, MessagingGroupAgent } from '../types.js';
-// Transitional tier violation: core imports from optional agent-to-agent module.
-// `createMessagingGroupAgent` auto-creates a destination row on wiring — the
-// two concerns are currently bundled. When agent-to-agent isn't installed,
-// the table doesn't exist and this import chain remains dormant because
-// `createMessagingGroupAgent` is only called from admin paths that
-// also only run when wiring channels to agents (which implicitly requires
-// agent-to-agent for the destination ACL to mean anything). A cleaner split
-// (or making the destination side effect module-owned) is tracked in the
-// refactor plan.
 import {
   createDestination,
   getDestinationByName,
   getDestinationByTarget,
   normalizeName,
 } from '../modules/agent-to-agent/db/agent-destinations.js';
-import { getDb, hasTable } from './connection.js';
+import { getDb } from './connection.js';
 
 // ── Messaging Groups ──
 
@@ -68,38 +59,6 @@ export function getMessagingGroupWithAgentCount(
   return { mg: mg as MessagingGroup, agentCount: agent_count };
 }
 
-export function getAllMessagingGroups(): MessagingGroup[] {
-  return getDb().prepare('SELECT * FROM messaging_groups ORDER BY name').all() as MessagingGroup[];
-}
-
-export function getMessagingGroupsByChannel(channelType: string): MessagingGroup[] {
-  return getDb().prepare('SELECT * FROM messaging_groups WHERE channel_type = ?').all(channelType) as MessagingGroup[];
-}
-
-export function updateMessagingGroup(
-  id: string,
-  updates: Partial<Pick<MessagingGroup, 'name' | 'is_group' | 'unknown_sender_policy'>>,
-): void {
-  const fields: string[] = [];
-  const values: Record<string, unknown> = { id };
-
-  for (const [key, value] of Object.entries(updates)) {
-    if (value !== undefined) {
-      fields.push(`${key} = @${key}`);
-      values[key] = value;
-    }
-  }
-  if (fields.length === 0) return;
-
-  getDb()
-    .prepare(`UPDATE messaging_groups SET ${fields.join(', ')} WHERE id = @id`)
-    .run(values);
-}
-
-export function deleteMessagingGroup(id: string): void {
-  getDb().prepare('DELETE FROM messaging_groups WHERE id = ?').run(id);
-}
-
 // ── Messaging Group Agents ──
 
 /**
@@ -131,10 +90,7 @@ export function createMessagingGroupAgent(mga: MessagingGroupAgent): void {
     .run(mga);
 
   // Auto-create an agent_destinations row so delivery's ACL doesn't block
-  // outbound messages that target this chat. Guarded: when the agent-to-agent
-  // module isn't installed the table doesn't exist — skip silently. Without
-  // the module, the ACL check in delivery is also skipped (same guard), so
-  // channel sends still work.
+  // outbound messages that target this chat.
   //
   // ⚠️  DESTINATION PROJECTION NOTE: this function only writes the central
   // `agent_destinations` row. It does NOT project into any running
@@ -149,8 +105,6 @@ export function createMessagingGroupAgent(mga: MessagingGroupAgent): void {
   // the host process and need the refresh to happen immediately,
   // explicitly call the module's `writeDestinations(mga.agent_id,
   // <sessionId>)` afterwards.
-  if (!hasTable(getDb(), 'agent_destinations')) return;
-
   const existing = getDestinationByTarget(mga.agent_id, 'channel', mga.messaging_group_id);
   if (existing) return;
 
@@ -187,38 +141,4 @@ export function getMessagingGroupAgentByPair(
   return getDb()
     .prepare('SELECT * FROM messaging_group_agents WHERE messaging_group_id = ? AND agent_id = ?')
     .get(messagingGroupId, agentId) as MessagingGroupAgent | undefined;
-}
-
-export function getMessagingGroupAgent(id: string): MessagingGroupAgent | undefined {
-  return getDb().prepare('SELECT * FROM messaging_group_agents WHERE id = ?').get(id) as
-    MessagingGroupAgent | undefined;
-}
-
-export function updateMessagingGroupAgent(
-  id: string,
-  updates: Partial<
-    Pick<
-      MessagingGroupAgent,
-      'engage_mode' | 'engage_pattern' | 'sender_scope' | 'ignored_message_policy' | 'session_mode' | 'priority'
-    >
-  >,
-): void {
-  const fields: string[] = [];
-  const values: Record<string, unknown> = { id };
-
-  for (const [key, value] of Object.entries(updates)) {
-    if (value !== undefined) {
-      fields.push(`${key} = @${key}`);
-      values[key] = value;
-    }
-  }
-  if (fields.length === 0) return;
-
-  getDb()
-    .prepare(`UPDATE messaging_group_agents SET ${fields.join(', ')} WHERE id = @id`)
-    .run(values);
-}
-
-export function deleteMessagingGroupAgent(id: string): void {
-  getDb().prepare('DELETE FROM messaging_group_agents WHERE id = ?').run(id);
 }

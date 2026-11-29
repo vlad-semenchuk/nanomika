@@ -13,7 +13,6 @@ interface ChannelSetup {
   // Host callbacks
   onInbound(platformId: string, threadId: string | null, message: InboundMessage): void | Promise<void>;
   onInboundEvent(event: InboundEvent): void | Promise<void>;   // admin transports (CLI): route to any wired channel
-  onMetadata(platformId: string, name?: string, isGroup?: boolean): void;
 }
 
 interface ChannelAdapter {
@@ -24,16 +23,12 @@ interface ChannelAdapter {
   // Lifecycle
   setup(config: ChannelSetup): Promise<void>;
   teardown(): Promise<void>;
-  isConnected(): boolean;
 
   // Outbound delivery — returns the platform message ID if available
   deliver(platformId: string, threadId: string | null, message: OutboundMessage): Promise<string | undefined>;
 
   // Optional
   setTyping?(platformId: string, threadId: string | null): Promise<void>;
-  syncConversations?(): Promise<ConversationInfo[]>;
-  resolveChannelName?(platformId: string): Promise<string | null>;
-  subscribe?(platformId: string, threadId: string): Promise<void>;
 }
 
 // Inbound message from adapter to host

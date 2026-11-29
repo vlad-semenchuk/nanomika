@@ -25,10 +25,9 @@ registerResource({
     { name: 'granted_by', type: 'string', description: 'Who granted this role. Informational.' },
     { name: 'granted_at', type: 'string', description: 'Auto-set.' },
   ],
-  operations: { list: 'open' },
+  operations: { list: true },
   customOperations: {
     grant: {
-      access: 'open',
       description: 'Grant a role. Use --user, --role, and optionally --agent for scoped admin.',
       handler: async (args) => {
         const userId = args.user as string;
@@ -48,7 +47,6 @@ registerResource({
       },
     },
     revoke: {
-      access: 'open',
       description: 'Revoke a role. Use --user, --role, and --agent if scoped.',
       handler: async (args) => {
         const userId = args.user as string;

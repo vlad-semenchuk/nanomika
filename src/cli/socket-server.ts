@@ -12,7 +12,7 @@ import net from 'net';
 
 import { log } from '../log.js';
 import { dispatch } from './dispatch.js';
-import type { CallerContext, RequestFrame, ResponseFrame } from './frame.js';
+import type { RequestFrame, ResponseFrame } from './frame.js';
 import { DEFAULT_SOCKET_PATH } from './socket-client.js';
 
 let server: net.Server | null = null;
@@ -104,11 +104,8 @@ async function handleFrame(conn: net.Socket, line: string): Promise<void> {
     return;
   }
 
-  // Host caller — connecting to data/ncl.sock requires file-system access
-  // to a 0600 socket owned by the host user, so we treat the socket path
-  // itself as the auth boundary.
-  const ctx: CallerContext = { caller: 'host' };
-  const res = await dispatch(req, ctx);
+  // The 0600 socket owned by the host user is the auth boundary.
+  const res = await dispatch(req);
   write(conn, res);
 }
 

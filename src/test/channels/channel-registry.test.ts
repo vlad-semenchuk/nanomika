@@ -11,7 +11,6 @@ import type { ChannelAdapter, ChannelSetup, InboundMessage, OutboundMessage } fr
 vi.mock('../../container-runner.js', () => ({
   wakeContainer: vi.fn().mockResolvedValue(undefined),
   isContainerRunning: vi.fn().mockReturnValue(false),
-  getActiveContainerCount: vi.fn().mockReturnValue(0),
   killContainer: vi.fn(),
 }));
 
@@ -37,7 +36,6 @@ function createMockAdapter(
 ): ChannelAdapter & { delivered: OutboundMessage[]; inbound: InboundMessage[] } {
   const delivered: OutboundMessage[] = [];
   const inbound: InboundMessage[] = [];
-  let setupConfig: ChannelSetup | null = null;
 
   return {
     name: channelType,
@@ -46,17 +44,9 @@ function createMockAdapter(
     delivered,
     inbound,
 
-    async setup(config: ChannelSetup) {
-      setupConfig = config;
-    },
+    async setup(_config: ChannelSetup) {},
 
-    async teardown() {
-      setupConfig = null;
-    },
-
-    isConnected() {
-      return setupConfig !== null;
-    },
+    async teardown() {},
 
     async deliver(
       _platformId: string,
@@ -83,17 +73,19 @@ describe('channel registry', () => {
   });
 
   it('should register and retrieve channel adapters', async () => {
-    const { registerChannelAdapter, getRegisteredChannelNames } = await import('../../channels/channel-registry.js');
+    const { registerChannelAdapter, initChannelAdapters, getChannelAdapter } =
+      await import('../../channels/channel-registry.js');
 
     registerChannelAdapter('test-channel', {
       factory: () => createMockAdapter('test'),
     });
+    await initChannelAdapters(() => ({ onInbound: () => {}, onInboundEvent: () => {} }));
 
-    expect(getRegisteredChannelNames()).toContain('test-channel');
+    expect(getChannelAdapter('test')?.name).toBe('test');
   });
 
   it('should skip adapters that return null (missing credentials)', async () => {
-    const { registerChannelAdapter, initChannelAdapters, getActiveAdapters } =
+    const { registerChannelAdapter, initChannelAdapters, getChannelAdapter } =
       await import('../../channels/channel-registry.js');
 
     registerChannelAdapter('no-creds', {
@@ -101,16 +93,12 @@ describe('channel registry', () => {
     });
 
     await initChannelAdapters(() => ({
-      conversations: [],
       onInbound: () => {},
       onInboundEvent: () => {},
-      onMetadata: () => {},
     }));
 
     // Should not have any active adapters for channels with null factory returns
-    const active = getActiveAdapters();
-    const noCreds = active.find((a) => a.name === 'no-creds');
-    expect(noCreds).toBeUndefined();
+    expect(getChannelAdapter('no-creds')).toBeUndefined();
   });
 
   it('fails startup when no adapter starts', async () => {
@@ -125,10 +113,8 @@ describe('channel registry', () => {
       }),
     });
     const setup = () => ({
-      conversations: [],
       onInbound: () => {},
       onInboundEvent: () => {},
-      onMetadata: () => {},
     });
     await expect(initChannelAdapters(setup)).rejects.toThrow('No channel adapter started');
   });
@@ -224,10 +210,8 @@ describe('channel + router integration', () => {
     });
 
     await initChannelAdapters(() => ({
-      conversations: [],
       onInbound: () => {},
       onInboundEvent: () => {},
-      onMetadata: () => {},
     }));
 
     // Set up delivery adapter bridge (same pattern as index.ts)

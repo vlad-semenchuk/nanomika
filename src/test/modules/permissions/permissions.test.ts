@@ -3,10 +3,10 @@
  */
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 
-import { closeDb, createAgent, initTestDb, runMigrations } from '../../../db/index.js';
+import { closeDb, createAgent, getDb, initTestDb, runMigrations } from '../../../db/index.js';
 import { canAccessAgent } from '../../../modules/permissions/access.js';
-import { addMember, isMember } from '../../../modules/permissions/db/agent-members.js';
-import { createUser } from '../../../modules/permissions/db/users.js';
+import { isMember } from '../../../modules/permissions/db/agent-members.js';
+import { upsertUser } from '../../../modules/permissions/db/users.js';
 import { grantRole, hasAnyOwner, isOwner } from '../../../modules/permissions/db/user-roles.js';
 
 function now(): string {
@@ -32,7 +32,7 @@ function seedAgent(id: string): void {
 }
 
 function seedUser(id: string, kind: string): void {
-  createUser({ id, kind, display_name: null, created_at: now() });
+  upsertUser({ id, kind, display_name: null, created_at: now() });
 }
 
 describe('canAccessAgent', () => {
@@ -78,7 +78,9 @@ describe('canAccessAgent', () => {
 
   it('allows members of the agent', () => {
     seedUser('u-m', 'telegram');
-    addMember({ user_id: 'u-m', agent_id: 'ag-1', added_by: null, added_at: now() });
+    getDb()
+      .prepare('INSERT INTO agent_members (user_id, agent_id, added_by, added_at) VALUES (?, ?, NULL, ?)')
+      .run('u-m', 'ag-1', now());
     expect(canAccessAgent('u-m', 'ag-1').allowed).toBe(true);
     expect(canAccessAgent('u-m', 'ag-2').allowed).toBe(false);
   });

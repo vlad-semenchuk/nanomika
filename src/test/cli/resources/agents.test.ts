@@ -16,7 +16,6 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 vi.mock('../../../container-runner.js', () => ({
   wakeContainer: vi.fn().mockResolvedValue(undefined),
   isContainerRunning: vi.fn().mockReturnValue(false),
-  getActiveContainerCount: vi.fn().mockReturnValue(0),
   killContainer: vi.fn(),
   buildAgentImage: vi.fn().mockResolvedValue(undefined),
 }));
@@ -125,7 +124,7 @@ describe('agents CLI delete cascades dependent rows (#2525)', () => {
        VALUES (?, NULL, NULL, NULL, NULL, NULL, '"all"', '{}', '[]', '[]', '[]', ?)`,
     ).run(GID, now());
 
-    const resp = await dispatch({ id: 'req-del', command: 'agents-delete', args: { id: GID } }, { caller: 'host' });
+    const resp = await dispatch({ id: 'req-del', command: 'agents-delete', args: { id: GID } });
 
     expect(resp.ok).toBe(true);
     const data = (resp as { ok: true; data: { deleted: string; removed: Record<string, number> } }).data;
@@ -170,7 +169,7 @@ describe('agents CLI delete cascades dependent rows (#2525)', () => {
        VALUES (?, 'sibling', 'agent', ?, ?)`,
     ).run(B, A, now());
 
-    const resp = await dispatch({ id: 'req-del-a', command: 'agents-delete', args: { id: A } }, { caller: 'host' });
+    const resp = await dispatch({ id: 'req-del-a', command: 'agents-delete', args: { id: A } });
 
     expect(resp.ok).toBe(true);
     const data = (resp as { ok: true; data: { removed: Record<string, number> } }).data;
@@ -183,10 +182,7 @@ describe('agents CLI delete cascades dependent rows (#2525)', () => {
   });
 
   it('returns a handler error for an unknown agent id', async () => {
-    const resp = await dispatch(
-      { id: 'req-missing', command: 'agents-delete', args: { id: 'ag-does-not-exist' } },
-      { caller: 'host' },
-    );
+    const resp = await dispatch({ id: 'req-missing', command: 'agents-delete', args: { id: 'ag-does-not-exist' } });
 
     expect(resp.ok).toBe(false);
     expect((resp as { ok: false; error: { code: string; message: string } }).error.code).toBe('handler-error');
@@ -206,8 +202,7 @@ describe('agents CLI input validation', () => {
     if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
   });
 
-  const run = (command: string, args: Record<string, unknown>) =>
-    dispatch({ id: 'r', command, args }, { caller: 'host' });
+  const run = (command: string, args: Record<string, unknown>) => dispatch({ id: 'r', command, args });
 
   it('refuses an agent folder that is not a plain name', async () => {
     for (const folder of ['..', '/Users/me', 'a/b', '.hidden', 'global']) {

@@ -6,7 +6,7 @@
  * cron-parser, insert a fresh pending row (copying series_id forward), then
  * clear the recurrence on the original so it isn't re-cloned next tick.
  *
- * Called from `src/host-sweep.ts` inside `MODULE-HOOK:scheduling-recurrence`.
+ * Called from `src/host-sweep.ts` on each sweep tick.
  */
 import type Database from 'better-sqlite3';
 

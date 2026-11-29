@@ -1,15 +1,5 @@
-import type { AgentMember } from '../../../types.js';
 import { getDb } from '../../../db/connection.js';
 import { isAdminOfAgent, isGlobalAdmin, isOwner } from './user-roles.js';
-
-export function addMember(row: AgentMember): void {
-  getDb()
-    .prepare(
-      `INSERT OR IGNORE INTO agent_members (user_id, agent_id, added_by, added_at)
-       VALUES (@user_id, @agent_id, @added_by, @added_at)`,
-    )
-    .run(row);
-}
 
 /**
  * Is the user "known" in this agent?

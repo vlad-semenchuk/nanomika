@@ -31,7 +31,7 @@ describe('CLI outbound text', () => {
 
 describe('CLI backlog', () => {
   const DIR = '/tmp/nanomika-test-cli';
-  const setup: ChannelSetup = { onInbound: vi.fn(), onInboundEvent: vi.fn(), onMetadata: vi.fn() };
+  const setup: ChannelSetup = { onInbound: vi.fn(), onInboundEvent: vi.fn() };
 
   beforeAll(async () => {
     fs.mkdirSync(DIR, { recursive: true });

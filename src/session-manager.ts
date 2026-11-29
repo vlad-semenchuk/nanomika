@@ -80,7 +80,7 @@ function readFileNoFollow(filePath: string): Buffer | null {
 }
 
 /** Root directory for all session data. */
-export function sessionsBaseDir(): string {
+function sessionsBaseDir(): string {
   return SESSIONS_DIR;
 }
 
@@ -177,7 +177,7 @@ export function initSessionFolder(agentId: string, sessionId: string): void {
  * Derived from session.messaging_group_id → messaging_groups row + session.thread_id.
  *
  * Called on every container wake alongside the agent-to-agent module's
- * writeDestinations() (when installed) so the latest routing is always in
+ * writeDestinations() so the latest routing is always in
  * place, including after admin rewiring.
  */
 export function writeSessionRouting(agentId: string, sessionId: string): void {

@@ -22,8 +22,8 @@
  * serving the stale projection until its next wake — the central write
  * does not propagate automatically.
  *
- * **Therefore: every time you call `createDestination` / `deleteDestination` /
- * `deleteAllDestinationsTouching` from code that runs while an agent's
+ * **Therefore: every time you call `createDestination` /
+ * `deleteDestination` from code that runs while an agent's
  * container may be alive, you MUST also call `writeDestinations(agentId,
  * sessionId)` for each affected session.** Forgetting this manifests as
  * "dropped: unknown destination" errors at send_message time.
@@ -88,38 +88,6 @@ export function hasDestination(agentId: string, targetType: 'channel' | 'agent',
  */
 export function deleteDestination(agentId: string, localName: string): void {
   getDb().prepare('DELETE FROM agent_destinations WHERE agent_id = ? AND local_name = ?').run(agentId, localName);
-}
-
-/**
- * Delete every destination row where this agent is either the owner
- * or the target. Used when tearing down a dev agent after a swap request
- * completes/rolls-back — drops the bidirectional destinations in one call.
- *
- * ⚠️  Caller responsibility: not only does `agentId`'s own session
- * projection need a refresh, but ALSO every OTHER agent that had
- * `agentId` as a destination target. Use `getDestinationReferencers`
- * below to find them BEFORE calling this (the rows are gone afterwards).
- */
-export function deleteAllDestinationsTouching(agentId: string): void {
-  getDb()
-    .prepare('DELETE FROM agent_destinations WHERE agent_id = ? OR (target_type = ? AND target_id = ?)')
-    .run(agentId, 'agent', agentId);
-}
-
-/**
- * Return the list of agent_ids that currently have a destination
- * row pointing at `targetAgentId`. Call this BEFORE
- * `deleteAllDestinationsTouching` if you need to know whose session
- * projections to refresh after the delete — the rows are gone once the
- * delete runs.
- */
-export function getDestinationReferencers(targetAgentId: string): string[] {
-  const rows = getDb()
-    .prepare(
-      "SELECT DISTINCT agent_id FROM agent_destinations WHERE target_type = 'agent' AND target_id = ? AND agent_id != ?",
-    )
-    .all(targetAgentId, targetAgentId) as Array<{ agent_id: string }>;
-  return rows.map((r) => r.agent_id);
 }
 
 /** Normalize a human-readable name into a lowercase, dash-separated identifier. */

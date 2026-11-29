@@ -15,14 +15,11 @@
  * Self-messages are always allowed (used for system notes injected back into
  * an agent's own session, e.g. follow-up prompts).
  *
- * Core delivery.ts dispatches into this via a dynamic import guarded by a
- * `channel_type === 'agent'` check. When the module is absent the check in
- * core throws with a "module not installed" message so retry → mark failed.
+ * Core delivery.ts calls this when `channel_type === 'agent'`.
  */
 import fs from 'fs';
 import path from 'path';
 
-import { isSafeAttachmentName } from '../../attachment-safety.js';
 import { gateCommand } from '../../command-gate.js';
 import { getAgent } from '../../db/agents.js';
 import { getInboundSourceSessionId, getMostRecentPeerSourceSessionId } from '../../db/session-db.js';
@@ -39,9 +36,7 @@ import {
 import type { Session } from '../../types.js';
 import { hasDestination } from './db/agent-destinations.js';
 
-export { isSafeAttachmentName };
-
-export interface ForwardedAttachment {
+interface ForwardedAttachment {
   name: string;
   filename: string;
   type: 'file';
@@ -59,7 +54,7 @@ export interface ForwardedAttachment {
  * warning rather than failing the whole route — a bad filename reference
  * shouldn't kill the accompanying text.
  */
-export function forwardAttachedFiles(
+function forwardAttachedFiles(
   source: { agentId: string; sessionId: string; messageId: string; filenames: string[] },
   target: { agentId: string; sessionId: string; messageId: string },
 ): ForwardedAttachment[] {
@@ -101,7 +96,7 @@ export function forwardAttachedFiles(
   return attachments;
 }
 
-export interface RoutableAgentMessage {
+interface RoutableAgentMessage {
   id: string;
   platform_id: string | null;
   content: string;

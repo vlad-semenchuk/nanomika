@@ -43,7 +43,7 @@ export interface ContainerConfig {
 }
 
 /** Build a `ContainerConfig` from a DB row + agent identity. */
-export function configFromDb(row: ContainerConfigRow, agent: Agent): ContainerConfig {
+function configFromDb(row: ContainerConfigRow, agent: Agent): ContainerConfig {
   return {
     mcpServers: JSON.parse(row.mcp_servers) as Record<string, McpServerConfig>,
     packages: {

@@ -11,7 +11,7 @@ import path from 'path';
 import {
   CONTAINER_IMAGE,
   CONTAINER_IMAGE_BASE,
-  CONTAINER_INSTALL_LABEL,
+  CONTAINER_LABEL,
   CREDENTIAL_PROXY_PORT,
   SESSIONS_DIR,
   TIMEZONE,
@@ -29,9 +29,9 @@ import {
 import { detectAuthMode } from './credential-proxy.js';
 import { composeAgentClaudeMd } from './claude-md-compose.js';
 import { getAgent } from './db/agents.js';
-import { getDb, hasTable } from './db/connection.js';
 import { resolveAgentFolderPath } from './agent-folder.js';
 import { initAgentFilesystem } from './agent-init.js';
+import { writeDestinations } from './modules/agent-to-agent/write-destinations.js';
 import { stopTypingRefresh } from './modules/typing/index.js';
 import { log } from './log.js';
 import { validateAdditionalMounts } from './modules/mount-security/index.js';
@@ -56,10 +56,6 @@ const activeContainers = new Map<string, { process: ChildProcess; containerName:
  * racy double-replies.
  */
 const wakePromises = new Map<string, Promise<boolean>>();
-
-export function getActiveContainerCount(): number {
-  return activeContainers.size;
-}
 
 export function isContainerRunning(sessionId: string): boolean {
   return activeContainers.has(sessionId);
@@ -108,12 +104,8 @@ async function spawnContainer(session: Session): Promise<void> {
   }
 
   // Refresh the destination map and default reply routing so any admin
-  // changes take effect on wake. Destinations come from the agent-to-agent
-  // module — skip when the module isn't installed (table absent).
-  if (hasTable(getDb(), 'agent_destinations')) {
-    const { writeDestinations } = await import('./modules/agent-to-agent/write-destinations.js');
-    writeDestinations(agent.id, session.id);
-  }
+  // changes take effect on wake.
+  writeDestinations(agent.id, session.id);
   writeSessionRouting(agent.id, session.id);
 
   // Materialize container.json from DB — writes fresh file and returns
@@ -346,7 +338,7 @@ async function buildContainerArgs(
   containerName: string,
   containerConfig: import('./container-config.js').ContainerConfig,
 ): Promise<string[]> {
-  const args: string[] = ['run', '--rm', '--name', containerName, '--label', CONTAINER_INSTALL_LABEL];
+  const args: string[] = ['run', '--rm', '--name', containerName, '--label', CONTAINER_LABEL];
 
   // Environment — only vars read by code we don't own.
   // Everything NanoMika-specific is in container.json (read by runner at startup).
@@ -390,7 +382,7 @@ async function buildContainerArgs(
 
   // tini as PID 1 reaps Chromium zombies and forwards SIGTERM to bun, so
   // in-flight outbound.db writes finish. Stated here so a per-agent image or
-  // a CONTAINER_IMAGE override with another entrypoint still runs the same way.
+  // a different image entrypoint still runs the same way.
   args.push('--entrypoint', '/usr/bin/tini');
 
   // Use per-agent image if one has been built, otherwise base image

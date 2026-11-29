@@ -26,10 +26,9 @@ registerResource({
     },
     { name: 'added_at', type: 'string', description: 'ISO 8601 timestamp of when the membership was granted.' },
   ],
-  operations: { list: 'open' },
+  operations: { list: true },
   customOperations: {
     add: {
-      access: 'open',
       description: 'Add a user as a member of an agent. Use --user and --agent.',
       handler: async (args) => {
         const userId = args.user as string;
@@ -47,7 +46,6 @@ registerResource({
       },
     },
     remove: {
-      access: 'open',
       description: 'Remove a user from an agent. Use --user and --agent.',
       handler: async (args) => {
         const userId = args.user as string;

@@ -121,14 +121,6 @@ async function main(): Promise<void> {
           });
         });
       },
-      onMetadata(platformId, name, isGroup) {
-        log.info('Channel metadata discovered', {
-          channelType: adapter.channelType,
-          platformId,
-          name,
-          isGroup,
-        });
-      },
     };
   });
 

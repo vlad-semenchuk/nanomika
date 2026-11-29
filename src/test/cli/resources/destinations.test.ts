@@ -13,7 +13,6 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 vi.mock('../../../container-runner.js', () => ({
   wakeContainer: vi.fn().mockResolvedValue(undefined),
   isContainerRunning: vi.fn().mockReturnValue(false),
-  getActiveContainerCount: vi.fn().mockReturnValue(0),
   killContainer: vi.fn(),
 }));
 
@@ -94,19 +93,16 @@ describe('destinations CLI custom ops project to inbound.db (#2465)', () => {
     expect(readSessionDestinations(SOURCE, SESSION_A)).toEqual([]);
     expect(readSessionDestinations(SOURCE, SESSION_B)).toEqual([]);
 
-    const resp = await dispatch(
-      {
-        id: 'req-1',
-        command: 'destinations-add',
-        args: {
-          agent_id: SOURCE,
-          local_name: 'helper',
-          target_type: 'agent',
-          target_id: TARGET,
-        },
+    const resp = await dispatch({
+      id: 'req-1',
+      command: 'destinations-add',
+      args: {
+        agent_id: SOURCE,
+        local_name: 'helper',
+        target_type: 'agent',
+        target_id: TARGET,
       },
-      { caller: 'host' },
-    );
+    });
 
     expect(resp.ok).toBe(true);
 
@@ -118,27 +114,21 @@ describe('destinations CLI custom ops project to inbound.db (#2465)', () => {
   });
 
   it('remove: clears the destination from every active session inbound.db', async () => {
-    await dispatch(
-      {
-        id: 'req-add',
-        command: 'destinations-add',
-        args: { agent_id: SOURCE, local_name: 'helper', target_type: 'agent', target_id: TARGET },
-      },
-      { caller: 'host' },
-    );
+    await dispatch({
+      id: 'req-add',
+      command: 'destinations-add',
+      args: { agent_id: SOURCE, local_name: 'helper', target_type: 'agent', target_id: TARGET },
+    });
 
     // Precondition: add succeeded and projected to both sessions.
     expect(readSessionDestinations(SOURCE, SESSION_A)).toHaveLength(1);
     expect(readSessionDestinations(SOURCE, SESSION_B)).toHaveLength(1);
 
-    const resp = await dispatch(
-      {
-        id: 'req-remove',
-        command: 'destinations-remove',
-        args: { agent_id: SOURCE, local_name: 'helper' },
-      },
-      { caller: 'host' },
-    );
+    const resp = await dispatch({
+      id: 'req-remove',
+      command: 'destinations-remove',
+      args: { agent_id: SOURCE, local_name: 'helper' },
+    });
 
     expect(resp.ok).toBe(true);
     expect(readSessionDestinations(SOURCE, SESSION_A)).toEqual([]);

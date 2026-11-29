@@ -9,27 +9,6 @@ export function getContainerConfig(agentId: string): ContainerConfigRow | undefi
     ContainerConfigRow | undefined;
 }
 
-export function getAllContainerConfigs(): ContainerConfigRow[] {
-  return getDb().prepare('SELECT * FROM container_configs').all() as ContainerConfigRow[];
-}
-
-/** Insert a new config row. Caller must supply all JSON fields (use defaults for empty). */
-export function createContainerConfig(config: ContainerConfigRow): void {
-  getDb()
-    .prepare(
-      `INSERT INTO container_configs (
-        agent_id, model, effort, image_tag, assistant_name,
-        max_messages_per_prompt, skills, mcp_servers, packages_apt, packages_npm,
-        additional_mounts, updated_at
-      ) VALUES (
-        @agent_id, @model, @effort, @image_tag, @assistant_name,
-        @max_messages_per_prompt, @skills, @mcp_servers, @packages_apt, @packages_npm,
-        @additional_mounts, @updated_at
-      )`,
-    )
-    .run(config);
-}
-
 /** Create an empty config row with sensible defaults. Idempotent — no-ops if row exists. */
 export function ensureContainerConfig(agentId: string): void {
   getDb()
@@ -78,8 +57,4 @@ export function updateContainerConfigJson(
   getDb()
     .prepare(`UPDATE container_configs SET ${column} = ?, updated_at = ? WHERE agent_id = ?`)
     .run(JSON.stringify(value), now, agentId);
-}
-
-export function deleteContainerConfig(agentId: string): void {
-  getDb().prepare('DELETE FROM container_configs WHERE agent_id = ?').run(agentId);
 }

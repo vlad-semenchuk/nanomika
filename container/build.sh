@@ -8,25 +8,10 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Physical path (pwd -P): the host hashes process.cwd(), which resolves
-# symlinks, so the image name must be computed from the same path.
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 cd "$SCRIPT_DIR"
 
-# Derive the image name from the project root so two NanoMika installs on the
-# same host don't overwrite each other's image tag. Matches
-# getContainerImageBase() in src/install-slug.ts: nanomika-agent-<sha1(root)[:8]>.
-# CONTAINER_IMAGE_BASE in the caller's env overrides (same as src/config.ts).
-if [ -n "${CONTAINER_IMAGE_BASE:-}" ]; then
-    IMAGE_NAME="$CONTAINER_IMAGE_BASE"
-else
-    if command -v shasum >/dev/null 2>&1; then
-        INSTALL_SLUG="$(printf '%s' "$PROJECT_ROOT" | shasum -a 1 | cut -c 1-8)"
-    else
-        INSTALL_SLUG="$(printf '%s' "$PROJECT_ROOT" | sha1sum | cut -c 1-8)"
-    fi
-    IMAGE_NAME="nanomika-agent-${INSTALL_SLUG}"
-fi
+# Fixed name; src/config.ts (CONTAINER_IMAGE) uses the same one.
+IMAGE_NAME="nanomika-agent"
 TAG="${1:-latest}"
 CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-docker}"
 

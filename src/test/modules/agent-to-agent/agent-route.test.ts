@@ -3,7 +3,8 @@ import fs from 'fs';
 import path from 'path';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
-import { isSafeAttachmentName, routeAgentMessage } from '../../../modules/agent-to-agent/agent-route.js';
+import { isSafeAttachmentName } from '../../../attachment-safety.js';
+import { routeAgentMessage } from '../../../modules/agent-to-agent/agent-route.js';
 import { createDestination } from '../../../modules/agent-to-agent/db/agent-destinations.js';
 import { initTestDb, closeDb, runMigrations, createAgent } from '../../../db/index.js';
 import { createSession, updateSession } from '../../../db/sessions.js';
@@ -13,7 +14,6 @@ import type { Session } from '../../../types.js';
 vi.mock('../../../container-runner.js', () => ({
   wakeContainer: vi.fn().mockResolvedValue(undefined),
   isContainerRunning: vi.fn().mockReturnValue(false),
-  getActiveContainerCount: vi.fn().mockReturnValue(0),
   killContainer: vi.fn(),
 }));
 

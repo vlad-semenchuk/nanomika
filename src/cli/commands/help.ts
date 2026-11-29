@@ -10,11 +10,10 @@ import { listCommands, register } from '../registry.js';
 register({
   name: 'help',
   description: 'List available resources and commands.',
-  access: 'open',
   parseArgs: () => ({}),
   handler: async () => {
     const resources = getResources();
-    const commands = listCommands().filter((c) => c.access !== 'hidden' && !c.resource);
+    const commands = listCommands().filter((c) => !c.resource);
 
     const lines: string[] = [];
 
@@ -59,7 +58,6 @@ export function registerResourceHelpCommands(): void {
       register({
         name: `${res.plural}-help`,
         description: `Show ${res.name} resource details.`,
-        access: 'open',
         resource: res.plural,
         parseArgs: () => ({}),
         handler: async () => {

@@ -2,8 +2,6 @@ import os from 'os';
 import path from 'path';
 
 import { readEnvFile } from './env.js';
-import { getContainerImageBase, getInstallSlug } from './install-slug.js';
-import { isValidTimezone } from './timezone.js';
 
 // Read config values from .env (falls back to process.env).
 // Secrets (API keys, tokens) are NOT read here — they are loaded only
@@ -23,17 +21,26 @@ export const DATA_DIR = path.resolve(PROJECT_ROOT, 'data');
 export const CENTRAL_DB_PATH = path.join(DATA_DIR, 'nanomika.db');
 export const SESSIONS_DIR = path.join(DATA_DIR, 'sessions');
 
-// Per-checkout image tag so two installs on the same host don't share one
-// image and overwrite each other on rebuild.
-export const CONTAINER_IMAGE_BASE = process.env.CONTAINER_IMAGE_BASE || getContainerImageBase(PROJECT_ROOT);
-export const CONTAINER_IMAGE = process.env.CONTAINER_IMAGE || `${CONTAINER_IMAGE_BASE}:latest`;
-// Install slug — stamped onto every spawned container via --label so
-// cleanupOrphans only reaps containers from this install, not peers.
-const INSTALL_SLUG = getInstallSlug(PROJECT_ROOT);
-export const CONTAINER_INSTALL_LABEL = `nanomika-install=${INSTALL_SLUG}`;
+// Agent image. container/build.sh builds the same name. Per-agent images
+// (with extra packages) are tagged `${CONTAINER_IMAGE_BASE}:<agent-id>`.
+export const CONTAINER_IMAGE_BASE = 'nanomika-agent';
+export const CONTAINER_IMAGE = `${CONTAINER_IMAGE_BASE}:latest`;
+// Stamped onto every spawned container via --label so cleanupOrphans can
+// find them after a host crash.
+export const CONTAINER_LABEL = 'nanomika=1';
 // Port the host-side credential proxy listens on. Containers route outbound
 // API calls through this; secrets are injected here, never in the container.
 export const CREDENTIAL_PROXY_PORT = parseInt(process.env.CREDENTIAL_PROXY_PORT || '3001', 10);
+
+/** Whether a timezone string is an IANA identifier that Intl.DateTimeFormat accepts. */
+export function isValidTimezone(tz: string): boolean {
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // Timezone for scheduled tasks, message formatting, etc.
 // Validates each candidate is a real IANA identifier before accepting.

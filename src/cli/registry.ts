@@ -5,19 +5,15 @@
  * and `commands/index.ts` imports them all for side effects so the
  * registry is populated before the host's CLI server accepts connections.
  */
-import type { CallerContext } from './frame.js';
-
-export type Access = 'open' | 'hidden';
 
 export type CommandDef<TArgs = unknown, TData = unknown> = {
   name: string;
   description: string;
-  access: Access;
   /** Resource this command belongs to (for help grouping). */
   resource?: string;
   /** Validates `frame.args` and produces the typed handler input. Throws on invalid. */
   parseArgs: (raw: Record<string, unknown>) => TArgs;
-  handler: (args: TArgs, ctx: CallerContext) => Promise<TData>;
+  handler: (args: TArgs) => Promise<TData>;
 };
 
 const registry = new Map<string, CommandDef>();

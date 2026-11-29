@@ -1,11 +1,11 @@
 /**
  * Command dispatcher. The socket server (host caller) calls dispatch() with
- * a frame and a CallerContext.
+ * a frame.
  */
-import type { CallerContext, ErrorCode, RequestFrame, ResponseFrame } from './frame.js';
+import type { ErrorCode, RequestFrame, ResponseFrame } from './frame.js';
 import { lookup } from './registry.js';
 
-export async function dispatch(req: RequestFrame, ctx: CallerContext): Promise<ResponseFrame> {
+export async function dispatch(req: RequestFrame): Promise<ResponseFrame> {
   // Normalise --dash-keys to underscore_keys up front, so the scope checks
   // below see the same keys the handlers use. Two spellings of one key with
   // different values (e.g. agent_id and agent-id) are refused.
@@ -45,7 +45,7 @@ export async function dispatch(req: RequestFrame, ctx: CallerContext): Promise<R
   }
 
   try {
-    const data = await cmd.handler(parsed, ctx);
+    const data = await cmd.handler(parsed);
 
     return { id: req.id, ok: true, data };
   } catch (e) {

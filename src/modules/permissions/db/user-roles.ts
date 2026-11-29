@@ -38,30 +38,7 @@ export function isAdminOfAgent(userId: string, agentId: string): boolean {
   return !!row;
 }
 
-/** Any admin privilege over this agent: global admin OR scoped admin. */
-export function hasAdminPrivilege(userId: string, agentId: string): boolean {
-  return isOwner(userId) || isGlobalAdmin(userId) || isAdminOfAgent(userId, agentId);
-}
-
-export function getOwners(): UserRole[] {
-  return getDb()
-    .prepare('SELECT * FROM user_roles WHERE role = ? AND agent_id IS NULL ORDER BY granted_at')
-    .all('owner') as UserRole[];
-}
-
 export function hasAnyOwner(): boolean {
   const row = getDb().prepare('SELECT 1 FROM user_roles WHERE role = ? AND agent_id IS NULL LIMIT 1').get('owner');
   return !!row;
-}
-
-export function getGlobalAdmins(): UserRole[] {
-  return getDb()
-    .prepare('SELECT * FROM user_roles WHERE role = ? AND agent_id IS NULL ORDER BY granted_at')
-    .all('admin') as UserRole[];
-}
-
-export function getAdminsOfAgent(agentId: string): UserRole[] {
-  return getDb()
-    .prepare('SELECT * FROM user_roles WHERE role = ? AND agent_id = ? ORDER BY granted_at')
-    .all('admin', agentId) as UserRole[];
 }

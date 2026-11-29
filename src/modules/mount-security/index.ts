@@ -18,12 +18,12 @@ export interface AdditionalMount {
   readonly?: boolean;
 }
 
-export interface MountAllowlist {
+interface MountAllowlist {
   allowedRoots: AllowedRoot[];
   blockedPatterns: string[];
 }
 
-export interface AllowedRoot {
+interface AllowedRoot {
   path: string;
   allowReadWrite: boolean;
   description?: string;
@@ -61,7 +61,7 @@ const DEFAULT_BLOCKED_PATTERNS = [
  * Returns null if the file doesn't exist or is invalid.
  * Result is cached in memory for the lifetime of the process.
  */
-export function loadMountAllowlist(): MountAllowlist | null {
+function loadMountAllowlist(): MountAllowlist | null {
   if (cachedAllowlist !== null) {
     return cachedAllowlist;
   }
@@ -227,7 +227,7 @@ export interface MountValidationResult {
  * Validate a single additional mount against the allowlist.
  * Returns validation result with reason.
  */
-export function validateMount(mount: AdditionalMount): MountValidationResult {
+function validateMount(mount: AdditionalMount): MountValidationResult {
   const allowlist = loadMountAllowlist();
 
   // If no allowlist, block all additional mounts

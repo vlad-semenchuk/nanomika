@@ -201,18 +201,11 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
   //    ignored_message_policy='accumulate' still gets the message stored in
   //    its session (trigger=0) so the context is available when it does
   //    engage later. Drop policy = skip silently.
-  //
-  //    Subscribe (for mention-sticky wirings on threaded platforms) fires
-  //    once per message from this loop — the first engaging mention-sticky
-  //    wiring triggers adapter.subscribe(...); subsequent wirings don't
-  //    re-subscribe (chat.subscribe is idempotent anyway, but the flag
-  //    avoids the extra await).
   const parsed = safeParseContent(event.message.content);
   const messageText = parsed.text ?? '';
 
   let engagedCount = 0;
   let accumulatedCount = 0;
-  let subscribed = false;
   // The access gate records its own drop reason; don't overwrite it below.
   let accessRefused = false;
 
@@ -229,27 +222,6 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
     if (engages && accessOk && scopeOk) {
       await deliverToAgent(agent, agentRow, mg, event, userId, adapter?.supportsThreads === true, true);
       engagedCount++;
-
-      // Mention-sticky: ask the adapter to subscribe the thread so the
-      // platform's subscribed-message path carries follow-ups without
-      // requiring another @mention. Threaded-adapter only; DMs and
-      // non-threaded platforms skip.
-      if (
-        !subscribed &&
-        agent.engage_mode === 'mention-sticky' &&
-        adapter?.supportsThreads &&
-        adapter.subscribe &&
-        event.threadId !== null &&
-        mg.is_group !== 0
-      ) {
-        subscribed = true;
-        // Fire-and-forget — subscribe is platform-side bookkeeping and
-        // shouldn't block message routing. Errors are logged inside the
-        // adapter (or by the promise rejection handler below).
-        void adapter.subscribe(event.platformId, event.threadId).catch((err) => {
-          log.warn('adapter.subscribe failed', { channelType: event.channelType, threadId: event.threadId, err });
-        });
-      }
     } else if (agent.ignored_message_policy === 'accumulate' && !(engages && (!accessOk || !scopeOk))) {
       // Accumulate stores the message as silent context. We allow it when
       // engagement simply didn't fire, but NOT when engagement fired and

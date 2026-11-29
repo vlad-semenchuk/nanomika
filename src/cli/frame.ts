@@ -1,6 +1,6 @@
 /**
  * Wire format of the socket transport (host caller). Caller identity is NOT
- * carried in the frame — the server fills it in (see CallerContext).
+ * carried in the frame.
  */
 
 export type RequestFrame = {
@@ -23,10 +23,3 @@ export type ErrorCode =
   | 'not-found'
   | 'handler-error'
   | 'transport-error';
-
-/**
- * Filled in by the transport adapter on the server side. Handlers read
- * caller identity from here, never from the frame. Only the host socket
- * exists.
- */
-export type CallerContext = { caller: 'host' };

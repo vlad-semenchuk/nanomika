@@ -35,7 +35,6 @@ import type { InboundEvent } from '../channels/adapter.js';
 vi.mock('../container-runner.js', () => ({
   wakeContainer: vi.fn().mockResolvedValue(undefined),
   isContainerRunning: vi.fn().mockReturnValue(false),
-  getActiveContainerCount: vi.fn().mockReturnValue(0),
   killContainer: vi.fn(),
 }));
 
@@ -541,11 +540,11 @@ describe('router', () => {
 
     // Replace the seed row with a mention-only wiring whose accumulate
     // policy should store context even when the message doesn't mention us.
-    const { updateMessagingGroupAgent } = await import('../db/messaging-groups.js');
-    updateMessagingGroupAgent('mga-1', {
-      engage_mode: 'mention',
-      ignored_message_policy: 'accumulate',
-    });
+    getDb()
+      .prepare(
+        "UPDATE messaging_group_agents SET engage_mode = 'mention', ignored_message_policy = 'accumulate' WHERE id = ?",
+      )
+      .run('mga-1');
 
     await routeInbound({
       channelType: 'discord',
@@ -578,8 +577,8 @@ describe('router', () => {
     const { wakeContainer } = await import('../container-runner.js');
     (wakeContainer as unknown as ReturnType<typeof vi.fn>).mockClear();
 
-    const { updateMessagingGroupAgent } = await import('../db/messaging-groups.js');
-    updateMessagingGroupAgent('mga-1', { engage_mode: 'mention' }); // drop is the default
+    // drop is the default ignored-message policy
+    getDb().prepare("UPDATE messaging_group_agents SET engage_mode = 'mention' WHERE id = ?").run('mga-1');
 
     await routeInbound({
       channelType: 'discord',

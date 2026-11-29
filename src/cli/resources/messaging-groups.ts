@@ -46,5 +46,5 @@ registerResource({
     },
     { name: 'created_at', type: 'string', description: 'Auto-set.', generated: true },
   ],
-  operations: { list: 'open', get: 'open', create: 'open', update: 'open', delete: 'open' },
+  operations: { list: true, get: true, create: true, update: true, delete: true },
 });

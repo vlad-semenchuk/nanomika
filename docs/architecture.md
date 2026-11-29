@@ -66,7 +66,7 @@ The two-level ID scheme (channel ID + thread ID) gives flexibility. An adapter d
 
 ### Channel Adapter Configuration
 
-Adapters receive callbacks from the host at setup time (`ChannelSetup`: `onInbound`, `onInboundEvent`, `onMetadata`), not DB config.
+Adapters receive callbacks from the host at setup time (`ChannelSetup`: `onInbound`, `onInboundEvent`), not DB config.
 
 **What lives in code (per channel type, doesn't change at runtime):**
 
@@ -104,7 +104,7 @@ No `channel_configs` table — channel-type-level behavior is in the adapter cod
 
 ### Channel implementations
 
-Channels implement the `ChannelAdapter` interface directly, as the local CLI channel does. NanoMika handles routing, agent lifecycle and session management; the adapter handles platform parsing, dedup and API calls. Capabilities (reactions, edits) vary by platform. The router calls the optional `subscribe()` on the adapter when a `mention-sticky` wiring first engages in a thread.
+Channels implement the `ChannelAdapter` interface directly, as the local CLI channel does. NanoMika handles routing, agent lifecycle and session management; the adapter handles platform parsing, dedup and API calls. Capabilities (reactions, edits) vary by platform.
 
 ## Container Lifecycle
 

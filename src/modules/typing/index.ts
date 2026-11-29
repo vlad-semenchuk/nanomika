@@ -11,11 +11,8 @@
  * POST_DELIVERY_PAUSE_MS so the client-side indicator can visually
  * clear.
  *
- * Default module status:
- *   - Lives in src/modules/ for signaling (not really core), but ships
- *     on main and is imported directly by core. No registry, no hook.
- *   - Removing requires editing src/router.ts, src/delivery.ts, and
- *     src/container-runner.ts to drop the calls.
+ * Imported directly by core (src/router.ts, src/delivery.ts and
+ * src/container-runner.ts call into it). No registry, no hook.
  */
 import fs from 'fs';
 

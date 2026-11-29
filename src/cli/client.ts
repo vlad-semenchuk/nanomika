@@ -1,7 +1,7 @@
 /**
  * `ncl` binary entry point.
  *
- * Parses argv, builds a request frame, sends it via the picked transport,
+ * Parses argv, builds a request frame, sends it over the host socket,
  * formats the response, exits non-zero on error.
  *
  * Usage:
@@ -17,11 +17,9 @@
  */
 import { randomUUID } from 'crypto';
 
-import { formatResponse } from './format.js';
+import { formatResponse, formatSendError } from './format.js';
 import type { RequestFrame } from './frame.js';
-import { SocketTransport } from './socket-client.js';
-import type { Transport } from './transport.js';
-import { formatTransportError } from './transport-errors.js';
+import { sendFrame } from './socket-client.js';
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
@@ -33,22 +31,17 @@ async function main(): Promise<void> {
 
   const { command, args, json } = parseArgv(argv);
   const req: RequestFrame = { id: randomUUID(), command, args };
-  const transport: Transport = pickTransport();
 
   let res;
   try {
-    res = await transport.sendFrame(req);
+    res = await sendFrame(req);
   } catch (e) {
-    process.stderr.write(formatTransportError(e));
+    process.stderr.write(formatSendError(e));
     process.exit(2);
   }
 
   process.stdout.write(formatResponse(res, json ? 'json' : 'human'));
   process.exit(res.ok ? 0 : 1);
-}
-
-function pickTransport(): Transport {
-  return new SocketTransport();
 }
 
 function parseArgv(argv: string[]): {

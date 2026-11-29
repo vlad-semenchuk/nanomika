@@ -11,7 +11,7 @@ import type Database from 'better-sqlite3';
 
 import { getActiveSessions, getRunningSessions } from './db/sessions.js';
 import { getAgent } from './db/agents.js';
-import { getDb, hasTable } from './db/connection.js';
+import { getDb } from './db/connection.js';
 import { getMessagingGroupByPlatform } from './db/messaging-groups.js';
 import {
   getDueOutboundMessages,
@@ -22,6 +22,7 @@ import {
 } from './db/session-db.js';
 import { log } from './log.js';
 import { clearOutbox, openInboundDb, openOutboundDb, readOutboxFiles } from './session-manager.js';
+import { routeAgentMessage } from './modules/agent-to-agent/agent-route.js';
 import { pauseTypingRefreshAfterDelivery, setTypingAdapter } from './modules/typing/index.js';
 import type { OutboundFile } from './channels/adapter.js';
 import type { Session } from './types.js';
@@ -229,14 +230,7 @@ async function deliverMessage(
   }
 
   // Agent-to-agent — route to target session via the agent-to-agent module.
-  // Guarded by the channel_type check. If the module isn't installed the
-  // `agent_destinations` table won't exist and `routeAgentMessage`'s permission
-  // check will throw, which falls into the normal retry → mark-failed path.
   if (msg.channel_type === 'agent') {
-    if (!hasTable(getDb(), 'agent_destinations')) {
-      throw new Error(`agent-to-agent module not installed — cannot route message ${msg.id}`);
-    }
-    const { routeAgentMessage } = await import('./modules/agent-to-agent/agent-route.js');
     await routeAgentMessage(msg, session);
     return;
   }
@@ -263,11 +257,7 @@ async function deliverMessage(
       throw new Error(`unknown messaging group for ${msg.channel_type}/${msg.platform_id} (message ${msg.id})`);
     }
     const isOriginChat = session.messaging_group_id === mg.id;
-    // Guarded: without the agent-to-agent module, `agent_destinations`
-    // doesn't exist and we permit all non-origin channel sends (the
-    // origin-chat case is always allowed regardless). Inlined SQL instead
-    // of importing `hasDestination` so core doesn't depend on the module.
-    if (!isOriginChat && hasTable(getDb(), 'agent_destinations')) {
+    if (!isOriginChat) {
       const row = getDb()
         .prepare('SELECT 1 FROM agent_destinations WHERE agent_id = ? AND target_type = ? AND target_id = ? LIMIT 1')
         .get(session.agent_id, 'channel', mg.id);

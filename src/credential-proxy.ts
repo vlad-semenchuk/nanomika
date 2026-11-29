@@ -17,7 +17,7 @@ import { request as httpRequest, RequestOptions } from 'http';
 import { readEnvFile } from './env.js';
 import { log } from './log.js';
 
-export type AuthMode = 'api-key' | 'oauth';
+type AuthMode = 'api-key' | 'oauth';
 
 export function startCredentialProxy(port: number, host = '127.0.0.1'): Promise<Server> {
   const secrets = readEnvFile([

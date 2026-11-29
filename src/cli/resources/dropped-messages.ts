@@ -24,5 +24,5 @@ registerResource({
     { name: 'first_seen', type: 'string', description: 'First drop timestamp.' },
     { name: 'last_seen', type: 'string', description: 'Most recent drop timestamp.' },
   ],
-  operations: { list: 'open' },
+  operations: { list: true },
 });

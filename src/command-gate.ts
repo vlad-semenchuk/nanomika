@@ -7,9 +7,9 @@
  *   "Permission denied" response written directly to messages_out
  * - Normal messages: pass through unchanged
  */
-import { getDb, hasTable } from './db/connection.js';
+import { getDb } from './db/connection.js';
 
-export type GateResult = { action: 'pass' } | { action: 'filter' } | { action: 'deny'; command: string };
+type GateResult = { action: 'pass' } | { action: 'filter' } | { action: 'deny'; command: string };
 
 // Kept in sync with container/agent-runner/src/formatter.ts (see src/test/command-gate-sync.test.ts).
 export const FILTERED_COMMANDS = new Set(['/help', '/login', '/logout', '/doctor', '/config', '/remote-control']);
@@ -49,7 +49,6 @@ export function gateCommand(content: string, userId: string | null, agentId: str
 
 function isAdmin(userId: string | null, agentId: string): boolean {
   if (!userId) return false;
-  if (!hasTable(getDb(), 'user_roles')) return true; // no permissions module = allow all
   const db = getDb();
   const row = db
     .prepare(

@@ -17,9 +17,6 @@ export interface ChannelSetup {
    * adapter-channel-type injection so the caller can target any wired mg.
    */
   onInboundEvent(event: InboundEvent): void | Promise<void>;
-
-  /** Called when the adapter discovers metadata about a conversation. */
-  onMetadata(platformId: string, name?: string, isGroup?: boolean): void;
 }
 
 /** Delivery address used for reply-to overrides and (normally) the inbound's own origin. */
@@ -96,13 +93,6 @@ export interface OutboundMessage {
   files?: OutboundFile[]; // file attachments from the session outbox
 }
 
-/** Discovered conversation info (from syncConversations). */
-export interface ConversationInfo {
-  platformId: string;
-  name: string;
-  isGroup: boolean;
-}
-
 /** The channel adapter contract. */
 export interface ChannelAdapter {
   name: string;
@@ -123,26 +113,12 @@ export interface ChannelAdapter {
   // Lifecycle
   setup(config: ChannelSetup): Promise<void>;
   teardown(): Promise<void>;
-  isConnected(): boolean;
 
   // Outbound delivery — returns the platform message ID if available
   deliver(platformId: string, threadId: string | null, message: OutboundMessage): Promise<string | undefined>;
 
   // Optional
   setTyping?(platformId: string, threadId: string | null): Promise<void>;
-  syncConversations?(): Promise<ConversationInfo[]>;
-  resolveChannelName?(platformId: string): Promise<string | null>;
-
-  /**
-   * Subscribe the bot to a thread so follow-up messages route via the
-   * platform's "subscribed message" path.
-   * Called by the router when a mention-sticky wiring first engages in a
-   * thread. Idempotent: calling twice on the same thread is a no-op.
-   *
-   * Platforms without a subscription concept can omit this; the router
-   * treats absence as a no-op.
-   */
-  subscribe?(platformId: string, threadId: string): Promise<void>;
 }
 
 /** Factory function that creates a channel adapter (returns null if credentials missing). */

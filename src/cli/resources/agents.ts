@@ -1,7 +1,7 @@
 import { assertValidPackage, type McpServerConfig } from '../../container-config.js';
 import { buildAgentImage } from '../../container-runner.js';
 import { restartAgentContainers } from '../../container-restart.js';
-import { getDb, hasTable } from '../../db/connection.js';
+import { getDb } from '../../db/connection.js';
 import { assertValidAgentFolder } from '../../agent-folder.js';
 import {
   getContainerConfig,
@@ -58,10 +58,9 @@ registerResource({
   // `delete` is intentionally not in `operations` — the generic single-table
   // DELETE violates FK constraints (see #2525). The cascading handler is
   // provided as `customOperations.delete` below.
-  operations: { list: 'open', get: 'open', create: 'open', update: 'open' },
+  operations: { list: true, get: true, create: true, update: true },
   customOperations: {
     delete: {
-      access: 'open',
       description:
         'Delete an agent and its dependent rows (sessions, destinations, role grants, ' +
         'memberships, channel wirings). FK-ordered cascade in a single transaction. ' +
@@ -75,8 +74,6 @@ registerResource({
         // genericDelete behaviour of throwing "not found" for unknown IDs.
         const exists = db.prepare('SELECT 1 FROM agents WHERE id = ? LIMIT 1').get(id);
         if (!exists) throw new Error(`Agent not found: ${id}`);
-
-        const hasAgentDestinations = hasTable(db, 'agent_destinations');
 
         // FK-ordered cascade. Single sync transaction — better-sqlite3 rolls
         // back the whole thing if any statement throws (e.g. an FK constraint
@@ -94,14 +91,12 @@ registerResource({
             container_configs: 0,
           };
 
-          if (hasAgentDestinations) {
-            counts.agent_destinations_owned = db
-              .prepare('DELETE FROM agent_destinations WHERE agent_id = ?')
-              .run(agentId).changes;
-            counts.agent_destinations_pointing = db
-              .prepare('DELETE FROM agent_destinations WHERE target_type = ? AND target_id = ?')
-              .run('agent', agentId).changes;
-          }
+          counts.agent_destinations_owned = db
+            .prepare('DELETE FROM agent_destinations WHERE agent_id = ?')
+            .run(agentId).changes;
+          counts.agent_destinations_pointing = db
+            .prepare('DELETE FROM agent_destinations WHERE target_type = ? AND target_id = ?')
+            .run('agent', agentId).changes;
           counts.sessions = db.prepare('DELETE FROM sessions WHERE agent_id = ?').run(agentId).changes;
           counts.messaging_group_agents = db
             .prepare('DELETE FROM messaging_group_agents WHERE agent_id = ?')
@@ -122,7 +117,6 @@ registerResource({
       },
     },
     restart: {
-      access: 'open',
       description:
         'Restart containers for an agent. Use --id <agent-id> [--rebuild] [--message <text>]. ' +
         '--rebuild rebuilds the container image first (required for package changes). ' +
@@ -141,7 +135,6 @@ registerResource({
       },
     },
     'config get': {
-      access: 'open',
       description: 'Show the container config for an agent. Use --id <agent-id>.',
       handler: async (args) => {
         const id = args.id as string;
@@ -152,7 +145,6 @@ registerResource({
       },
     },
     'config update': {
-      access: 'open',
       description:
         'Update container config scalar fields. Changes are saved but do NOT take effect until you run `ncl agents restart`. ' +
         'Use --id <agent-id> and any of: --model, --effort, --image-tag, --assistant-name, --max-messages-per-prompt.',
@@ -185,7 +177,6 @@ registerResource({
       },
     },
     'config add-mcp-server': {
-      access: 'open',
       description:
         'Add an MCP server to an agent. Requires `ncl agents restart` to take effect. ' +
         'Use --id <agent-id> --name <server-name> --command <cmd> [--args <json-array>] [--env <json-object>].',
@@ -212,7 +203,6 @@ registerResource({
       },
     },
     'config remove-mcp-server': {
-      access: 'open',
       description:
         'Remove an MCP server from an agent. Requires `ncl agents restart` to take effect. Use --id <agent-id> --name <server-name>.',
       handler: async (args) => {
@@ -233,7 +223,6 @@ registerResource({
       },
     },
     'config add-package': {
-      access: 'open',
       description:
         'Add a package to an agent. Requires `ncl agents restart --rebuild` to take effect. Use --id <agent-id> and --apt <pkg> or --npm <pkg>.',
       handler: async (args) => {
@@ -271,7 +260,6 @@ registerResource({
       },
     },
     'config remove-package': {
-      access: 'open',
       description:
         'Remove a package from an agent. Requires `ncl agents restart --rebuild` to take effect. Use --id <agent-id> and --apt <pkg> or --npm <pkg>.',
       handler: async (args) => {

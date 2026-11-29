@@ -17,8 +17,8 @@ vi.mock('../config.js', async () => {
 import { bootstrapFirstAgent } from '../bootstrap.js';
 import { closeDb, createAgent, getAllAgents, getDb, initTestDb, runMigrations } from '../db/index.js';
 import { getMessagingGroupAgents, getMessagingGroupByPlatform } from '../db/messaging-groups.js';
-import { getOwners } from '../modules/permissions/db/user-roles.js';
 import { getUser } from '../modules/permissions/db/users.js';
+import type { UserRole } from '../types.js';
 
 function count(table: string): number {
   return (getDb().prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number }).c;
@@ -45,7 +45,9 @@ describe('bootstrapFirstAgent', () => {
     expect(agents[0].folder).toBe('main');
 
     expect(getUser('cli:local')?.kind).toBe('cli');
-    const owners = getOwners();
+    const owners = getDb()
+      .prepare("SELECT * FROM user_roles WHERE role = 'owner' AND agent_id IS NULL")
+      .all() as UserRole[];
     expect(owners).toHaveLength(1);
     expect(owners[0].user_id).toBe('cli:local');
     expect(owners[0].agent_id).toBeNull();
