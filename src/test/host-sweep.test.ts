@@ -6,7 +6,7 @@
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 
-import { deleteOrphanProcessingClaims, getProcessingClaims } from '../db/session-db.js';
+import { deleteOrphanProcessingClaims, getProcessingClaims } from '../db/session/outbound.js';
 import {
   ABSOLUTE_CEILING_MS,
   CLAIM_STUCK_MS,

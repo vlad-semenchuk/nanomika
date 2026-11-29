@@ -30,21 +30,19 @@ import fs from 'fs';
 
 import { getActiveSessions } from './db/sessions.js';
 import { getAgent } from './db/agents.js';
+import { countDueMessages, getMessageForRetry, markMessageFailed, retryWithBackoff } from './db/session/inbound.js';
 import {
-  countDueMessages,
   deleteOrphanProcessingClaims,
   getContainerState,
-  getMessageForRetry,
   getProcessingClaims,
   isMidWriteError,
-  markMessageFailed,
-  retryWithBackoff,
   syncProcessingAcks,
   type ContainerState,
-} from './db/session-db.js';
+} from './db/session/outbound.js';
 import { log } from './log.js';
 import { handleRecurrence } from './scheduling/recurrence.js';
-import { openInboundDb, openOutboundDb, openOutboundDbRw, inboundDbPath, heartbeatPath } from './session/manager.js';
+import { openInboundDb, openOutboundDb, openOutboundDbRw } from './session/manager.js';
+import { inboundDbPath, heartbeatPath } from './session/paths.js';
 import { isContainerRunning, killContainer, wakeContainer } from './container/runner.js';
 import type { Session } from './types.js';
 

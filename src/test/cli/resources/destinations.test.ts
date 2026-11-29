@@ -31,7 +31,7 @@ import { initTestDb, closeDb } from '../../../db/connection.js';
 import { runMigrations } from '../../../db/migrations/index.js';
 import { createAgent } from '../../../db/agents.js';
 import { createSession } from '../../../db/sessions.js';
-import { initSessionFolder, inboundDbPath } from '../../../session/manager.js';
+import { initSessionFolder, inboundDbPath } from '../../../session/paths.js';
 import { dispatch } from '../../../cli/dispatch.js';
 // Side-effect import: registers the `destinations-add` / `destinations-remove` commands.
 import '../../../cli/resources/destinations.js';

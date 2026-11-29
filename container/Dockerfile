@@ -7,7 +7,7 @@
 #   - globally-installed Node CLIs (claude-code, agent-browser): pnpm + Node
 #
 # Source is never baked in — /app/src is provided by a shared read-only
-# bind mount at runtime (see src/container/runner.ts). Source-only changes
+# bind mount at runtime (see src/container/mounts.ts). Source-only changes
 # never require an image rebuild.
 
 FROM node:24-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
@@ -117,6 +117,6 @@ USER node
 WORKDIR /workspace/agent
 
 # tini is PID 1, reaps zombies, forwards signals cleanly; bun is its direct
-# child. The host spawns sessions with the same command (src/container/runner.ts).
+# child. The host spawns sessions with the same command (src/container/mounts.ts).
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["bun", "run", "/app/src/index.ts"]

@@ -110,7 +110,7 @@ Each of the two session files has exactly one writer, and they are the only link
 | `src/index.ts`            | Entry point: startup checks, database, first-start bootstrap, proxy, channels, delivery, sweep |
 | `src/router.ts`           | Inbound routing                                                                                |
 | `src/delivery.ts`         | Outbound delivery and system actions                                                           |
-| `src/container/runner.ts` | Starts and stops agent containers                                                              |
+| `src/container/runner.ts` | Starts and stops agent containers (mounts and docker args in `mounts.ts`)                      |
 | `src/credential-proxy.ts` | Adds the real credential to API requests from containers                                       |
 | `src/channels/`           | Channel adapters and their registry                                                            |
 | `src/cli/`                | The `ncl` admin CLI                                                                            |

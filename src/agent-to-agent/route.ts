@@ -22,17 +22,13 @@ import path from 'path';
 
 import { gateCommand } from '../command-gate.js';
 import { getAgent } from '../db/agents.js';
-import { getInboundSourceSessionId, getMostRecentPeerSourceSessionId } from '../db/session-db.js';
+import { getInboundSourceSessionId, getMostRecentPeerSourceSessionId } from '../db/session/inbound.js';
 import { getSession } from '../db/sessions.js';
 import { wakeContainer } from '../container/runner.js';
 import { log } from '../log.js';
-import {
-  openInboundDb,
-  readOutboxFiles,
-  resolveSession,
-  safeSessionPath,
-  writeSessionMessage,
-} from '../session/manager.js';
+import { openInboundDb, resolveSession, writeSessionMessage } from '../session/manager.js';
+import { safeSessionPath } from '../session/attachments.js';
+import { readOutboxFiles } from '../session/outbox.js';
 import type { Session } from '../types.js';
 import { hasDestination } from '../db/agent-destinations.js';
 

@@ -336,7 +336,7 @@ Write a `kind: 'system'` row with `action: 'create_agent'`, `name` and `instruct
 
 #### Inbound (messages_in → agent prompt)
 
-The host saves inbound attachments that arrive as base64 data into the session's `inbox/{messageId}/` directory and replaces the data with a `localPath` (`src/session/manager.ts`). The formatter lists each attachment inline:
+The host saves inbound attachments that arrive as base64 data into the session's `inbox/{messageId}/` directory and replaces the data with a `localPath` (`src/session/attachments.ts`). The formatter lists each attachment inline:
 
 ```
 [image: screenshot.png — saved to /workspace/inbox/msg-123/screenshot.png]

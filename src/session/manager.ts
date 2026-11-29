@@ -12,96 +12,18 @@
  */
 import type Database from 'better-sqlite3';
 import fs from 'fs';
-import path from 'path';
 
-import { deriveAttachmentName, isSafeAttachmentName } from './attachments.js';
-import type { OutboundFile } from '../channels/adapter.js';
-import { SESSIONS_DIR } from '../config.js';
+import { extractAttachmentFiles } from './attachments.js';
+import { inboundDbPath, initSessionFolder, outboundDbPath } from './paths.js';
 import { getMessagingGroup } from '../db/messaging-groups.js';
 import { createSession, findSessionByAgent, findSessionForAgent, getSession, updateSession } from '../db/sessions.js';
+import { openInboundDb as openInboundDbRaw, upsertSessionRouting, insertMessage } from '../db/session/inbound.js';
 import {
-  ensureSchema,
-  openInboundDb as openInboundDbRaw,
   openOutboundDb as openOutboundDbRaw,
   openOutboundDbRw as openOutboundDbRwRaw,
-  upsertSessionRouting,
-  insertMessage,
-} from '../db/session-db.js';
+} from '../db/session/outbound.js';
 import { log } from '../log.js';
 import type { Session } from '../types.js';
-
-/**
- * Walk `parts` below a session folder and return the path, or null when it is
- * unsafe or missing. Everything under the session folder is writable by the
- * container, so every component must be a real directory: a symlink anywhere
- * on the path could point the host at any file it can read, write or delete.
- * With `create`, missing components are made one at a time (never through a
- * symlink).
- */
-export function safeSessionPath(agentId: string, sessionId: string, parts: string[], create = false): string | null {
-  let p = sessionDir(agentId, sessionId);
-  for (const part of parts) {
-    if (!isSafeAttachmentName(part)) return null;
-    p = path.join(p, part);
-    let st: fs.Stats | null = null;
-    try {
-      st = fs.lstatSync(p);
-    } catch {
-      // missing
-    }
-    if (!st) {
-      if (!create) return null;
-      try {
-        fs.mkdirSync(p);
-      } catch {
-        return null;
-      }
-    } else if (st.isSymbolicLink() || !st.isDirectory()) {
-      return null;
-    }
-  }
-  return p;
-}
-
-/** Read a regular file without following a symlink in its last component. */
-function readFileNoFollow(filePath: string): Buffer | null {
-  let fd: number;
-  try {
-    fd = fs.openSync(filePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-  } catch {
-    return null;
-  }
-  try {
-    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null;
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
-/** Root directory for all session data. */
-function sessionsBaseDir(): string {
-  return SESSIONS_DIR;
-}
-
-/** Directory for a specific session: sessions/{agent_id}/{session_id}/ */
-export function sessionDir(agentId: string, sessionId: string): string {
-  return path.join(sessionsBaseDir(), agentId, sessionId);
-}
-
-/** Path to the host-owned inbound DB (messages_in + delivered). */
-export function inboundDbPath(agentId: string, sessionId: string): string {
-  return path.join(sessionDir(agentId, sessionId), 'inbound.db');
-}
-
-/** Path to the container-owned outbound DB (messages_out + processing_ack). */
-export function outboundDbPath(agentId: string, sessionId: string): string {
-  return path.join(sessionDir(agentId, sessionId), 'outbound.db');
-}
-
-/** Path to the container heartbeat file (touched instead of DB writes). */
-export function heartbeatPath(agentId: string, sessionId: string): string {
-  return path.join(sessionDir(agentId, sessionId), '.heartbeat');
-}
 
 function generateId(): string {
   return `sess-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -156,16 +78,6 @@ export function resolveSession(
   log.info('Session created', { id, agentId, messagingGroupId, threadId: lookupThreadId, sessionMode });
 
   return { session, created: true };
-}
-
-/** Create the session folder and initialize both DBs. */
-export function initSessionFolder(agentId: string, sessionId: string): void {
-  const dir = sessionDir(agentId, sessionId);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.mkdirSync(path.join(dir, 'outbox'), { recursive: true });
-
-  ensureSchema(inboundDbPath(agentId, sessionId), 'inbound');
-  ensureSchema(outboundDbPath(agentId, sessionId), 'outbound');
 }
 
 /**
@@ -274,88 +186,6 @@ export function writeSessionMessage(
   updateSession(sessionId, { last_active: new Date().toISOString() });
 }
 
-/**
- * If message content has attachments with base64 `data`, save them to
- * the session's inbox directory and replace with `localPath`.
- *
- * Both `messageId` and `att.name` originate in untrusted input. WhatsApp
- * passes `msg.key.id` through raw (and that field is client generated, so a
- * peer can craft it), and other adapters may follow. The session dir is
- * mounted writable into the container, so a compromised agent can also
- * pre-place a symlink at `inbox/<future msgId>/` and wait for a chat message
- * with a matching id to redirect the host's write.
- *
- * Defenses, mirrored from the outbound side:
- *   1. basename check on `messageId` and `filename`.
- *   2. `safeSessionPath`: no symlink anywhere between the session folder and
- *      the inbox directory.
- *   3. `wx` flag on writeFileSync to refuse following a pre-existing symlink
- *      at the target file path or overwriting any existing file.
- */
-function extractAttachmentFiles(agentId: string, sessionId: string, messageId: string, contentStr: string): string {
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = JSON.parse(contentStr);
-  } catch {
-    return contentStr;
-  }
-
-  const attachments = parsed.attachments as Array<Record<string, unknown>> | undefined;
-  if (!Array.isArray(attachments)) return contentStr;
-
-  if (!isSafeAttachmentName(messageId)) {
-    log.warn('Rejecting unsafe inbound message id', { messageId });
-    return contentStr;
-  }
-
-  let changed = false;
-  for (const att of attachments) {
-    if (typeof att.data !== 'string') continue;
-
-    const rawName = deriveAttachmentName(att);
-    const filename = isSafeAttachmentName(rawName) ? rawName : `attachment-${Date.now()}`;
-    if (filename !== rawName) {
-      log.warn('Refused unsafe attachment filename, would escape inbox', {
-        messageId,
-        rawName,
-        replacement: filename,
-      });
-    }
-
-    const inboxDir = safeSessionPath(agentId, sessionId, ['inbox', messageId], true);
-    if (!inboxDir) {
-      log.warn('Rejecting unsafe inbox directory', { messageId });
-      continue;
-    }
-
-    const filePath = path.join(inboxDir, filename);
-    try {
-      // wx = exclusive create. Refuses to follow a pre existing symlink or
-      // overwrite any existing file. The host expects to be the sole writer
-      // of these attachments.
-      fs.writeFileSync(filePath, Buffer.from(att.data as string, 'base64'), { flag: 'wx' });
-    } catch (err: unknown) {
-      const e = err as NodeJS.ErrnoException;
-      if (e.code === 'EEXIST') {
-        log.warn('Inbox attachment target already exists, refusing to overwrite', {
-          messageId,
-          filename,
-        });
-        continue;
-      }
-      throw err;
-    }
-
-    att.name = filename;
-    att.localPath = `inbox/${messageId}/${filename}`;
-    delete att.data;
-    changed = true;
-    log.debug('Saved attachment to inbox', { messageId, filename, size: att.size });
-  }
-
-  return changed ? JSON.stringify(parsed) : contentStr;
-}
-
 /** Open the inbound DB for a session (host reads/writes). */
 export function openInboundDb(agentId: string, sessionId: string): Database.Database {
   return openInboundDbRaw(inboundDbPath(agentId, sessionId));
@@ -396,62 +226,6 @@ export function writeOutboundDirect(
     ).run(message.id, message.kind, message.platformId, message.channelType, message.threadId, message.content);
   } finally {
     db.close();
-  }
-}
-
-/**
- * Load outbox attachments for a delivered message.
- *
- * Symmetric with `extractAttachmentFiles` on the inbound side: the container
- * writes files into the session's `outbox/<messageId>/` directory alongside
- * its `messages_out` row, and the host reads them back at delivery time.
- *
- * Returns undefined when the outbox dir is missing or no declared file was
- * actually on disk — delivery continues without attachments rather than
- * failing the whole message.
- */
-export function readOutboxFiles(
-  agentId: string,
-  sessionId: string,
-  messageId: string,
-  filenames: string[],
-): OutboundFile[] | undefined {
-  const outboxDir = safeSessionPath(agentId, sessionId, ['outbox', messageId]);
-  if (!outboxDir) {
-    if (fs.existsSync(path.join(sessionDir(agentId, sessionId), 'outbox', String(messageId)))) {
-      log.warn('Rejecting unsafe outbox directory', { messageId });
-    }
-    return undefined;
-  }
-
-  const files: OutboundFile[] = [];
-  for (const filename of filenames) {
-    if (!isSafeAttachmentName(filename)) {
-      log.warn('Refused unsafe outbox filename, would escape outbox', { messageId, filename });
-      continue;
-    }
-    const data = readFileNoFollow(path.join(outboxDir, filename));
-    if (data) files.push({ filename, data });
-    else log.warn('Outbox file missing or not a regular file', { messageId, filename });
-  }
-  // Re-check after reading: a directory swapped for a symlink mid-read voids the result.
-  if (safeSessionPath(agentId, sessionId, ['outbox', messageId]) !== outboxDir) return undefined;
-  return files.length > 0 ? files : undefined;
-}
-
-/**
- * Remove a message's outbox directory after successful delivery. Best-effort:
- * failures log and swallow. A cleanup failure must NOT propagate to the
- * delivery caller — the message is already on the user's screen, and a
- * thrown error would trigger the delivery retry path and deliver twice.
- */
-export function clearOutbox(agentId: string, sessionId: string, messageId: string): void {
-  const outboxDir = safeSessionPath(agentId, sessionId, ['outbox', messageId]);
-  if (!outboxDir) return;
-  try {
-    fs.rmSync(outboxDir, { recursive: true, force: true });
-  } catch (err) {
-    log.warn('Outbox cleanup failed (message already delivered)', { messageId, err });
   }
 }
 

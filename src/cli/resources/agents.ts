@@ -1,5 +1,5 @@
 import { assertValidPackage, type McpServerConfig } from '../../container/config.js';
-import { buildAgentImage } from '../../container/runner.js';
+import { buildAgentImage } from '../../container/mounts.js';
 import { restartAgentContainers } from '../../container/restart.js';
 import { getDb } from '../../db/connection.js';
 import { assertValidAgentFolder } from '../../container/agent-init.js';

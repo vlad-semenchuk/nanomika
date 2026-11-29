@@ -7,7 +7,7 @@
  *
  * TIMEZONE is resolved once at module load from process.env.TZ (which the host
  * sets from its own TIMEZONE constant when spawning the container; see
- * src/container/runner.ts). Invalid values fall back to UTC.
+ * src/container/mounts.ts). Invalid values fall back to UTC.
  */
 
 /**

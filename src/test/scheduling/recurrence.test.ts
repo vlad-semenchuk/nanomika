@@ -10,7 +10,8 @@ import fs from 'fs';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ensureSchema, openInboundDb } from '../../db/session-db.js';
+import { ensureSchema } from '../../db/session/connection.js';
+import { openInboundDb } from '../../db/session/inbound.js';
 import { insertTask } from '../../scheduling/tasks.js';
 import { handleRecurrence } from '../../scheduling/recurrence.js';
 import type { Session } from '../../types.js';

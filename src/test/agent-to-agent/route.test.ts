@@ -10,7 +10,8 @@ import { initTestDb, closeDb } from '../../db/connection.js';
 import { runMigrations } from '../../db/migrations/index.js';
 import { createAgent } from '../../db/agents.js';
 import { createSession, updateSession } from '../../db/sessions.js';
-import { initSessionFolder, inboundDbPath, sessionDir, writeSessionMessage } from '../../session/manager.js';
+import { writeSessionMessage } from '../../session/manager.js';
+import { initSessionFolder, inboundDbPath, sessionDir } from '../../session/paths.js';
 import type { Session } from '../../types.js';
 
 vi.mock('../../container/runner.js', () => ({

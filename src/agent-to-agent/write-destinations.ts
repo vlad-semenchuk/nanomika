@@ -7,9 +7,10 @@ import fs from 'fs';
 
 import { getAgent } from '../db/agents.js';
 import { getMessagingGroup } from '../db/messaging-groups.js';
-import { replaceDestinations, type DestinationRow } from '../db/session-db.js';
+import { replaceDestinations, type DestinationRow } from '../db/session/inbound.js';
 import { log } from '../log.js';
-import { inboundDbPath, openInboundDb } from '../session/manager.js';
+import { openInboundDb } from '../session/manager.js';
+import { inboundDbPath } from '../session/paths.js';
 import { getDestinations } from '../db/agent-destinations.js';
 
 export function writeDestinations(agentId: string, sessionId: string): void {

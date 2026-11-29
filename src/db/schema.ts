@@ -1,5 +1,5 @@
 /**
- * Session DB schemas, applied by `ensureSchema()` in session-db.ts. Split into
+ * Session DB schemas, applied by `ensureSchema()` in session/connection.ts. Split into
  * two files so each has exactly one writer. This eliminates SQLite write
  * contention across the host-container mount boundary.
  *

@@ -48,7 +48,7 @@ Both are committed. CI installs both with `--frozen-lockfile`, and the Dockerfil
 
 ## Session start
 
-`buildContainerArgs` in `src/container/runner.ts` runs `--entrypoint /usr/bin/tini <image> -- bun run /app/src/index.ts`, the same command as the image's `ENTRYPOINT` and `CMD`. It names the entrypoint so a per-agent image starts the same way. Stdin is unused; all IO flows through the mounted session DBs.
+`buildContainerArgs` in `src/container/mounts.ts` runs `--entrypoint /usr/bin/tini <image> -- bun run /app/src/index.ts`, the same command as the image's `ENTRYPOINT` and `CMD`. It names the entrypoint so a per-agent image starts the same way. Stdin is unused; all IO flows through the mounted session DBs.
 
 ## CI shape
 

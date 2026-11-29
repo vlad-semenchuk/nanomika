@@ -8,7 +8,8 @@ import fs from 'fs';
 import path from 'path';
 import { describe, it, expect, afterEach } from 'vitest';
 
-import { ensureSchema, openInboundDb } from '../../db/session-db.js';
+import { ensureSchema } from '../../db/session/connection.js';
+import { openInboundDb } from '../../db/session/inbound.js';
 import {
   insertTask,
   insertRecurrence,

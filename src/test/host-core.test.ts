@@ -12,17 +12,9 @@ import { initTestDb, closeDb, getDb } from '../db/connection.js';
 import { runMigrations } from '../db/migrations/index.js';
 import { createAgent } from '../db/agents.js';
 import { createMessagingGroup, createMessagingGroupAgent } from '../db/messaging-groups.js';
-import {
-  resolveSession,
-  writeSessionMessage,
-  writeSessionRouting,
-  initSessionFolder,
-  sessionDir,
-  inboundDbPath,
-  outboundDbPath,
-  readOutboxFiles,
-  clearOutbox,
-} from '../session/manager.js';
+import { resolveSession, writeSessionMessage, writeSessionRouting } from '../session/manager.js';
+import { initSessionFolder, sessionDir, inboundDbPath, outboundDbPath } from '../session/paths.js';
+import { readOutboxFiles, clearOutbox } from '../session/outbox.js';
 import { getSession, findSession } from '../db/sessions.js';
 import type { InboundEvent } from '../channels/adapter.js';
 

@@ -2,7 +2,7 @@
 
 Reference for the two SQLite files each session owns: `inbound.db` (host writes, container reads) and `outbound.db` (container writes, host reads). Start with [db.md](db.md) for the three-DB overview, the single-writer rule, and the cross-mount visibility constraints.
 
-Schemas live in `src/db/schema.ts` as the `INBOUND_SCHEMA` and `OUTBOUND_SCHEMA` constants. Both files are created by `ensureSchema()` in `src/db/session-db.ts`, called from `initSessionFolder()` in `src/session/manager.ts` when a new session folder is provisioned.
+Schemas live in `src/db/schema.ts` as the `INBOUND_SCHEMA` and `OUTBOUND_SCHEMA` constants. Both files are created by `ensureSchema()` in `src/db/session/connection.ts`, called from `initSessionFolder()` in `src/session/paths.ts` when a new session folder is provisioned.
 
 ---
 
@@ -19,7 +19,7 @@ data/sessions/<agent_id>/<session_id>/
 
 One session = one folder = one pair of DBs. The whole session folder is mounted into the container at `/workspace`. The `agent_id` parent directory also holds per-agent state (`.claude-shared/`, mounted at `/home/node/.claude`) that is shared across every session of that agent.
 
-Path helpers in `src/session/manager.ts`: `sessionDir()`, `inboundDbPath()`, `outboundDbPath()`, `heartbeatPath()`.
+Path helpers in `src/session/paths.ts`: `sessionDir()`, `inboundDbPath()`, `outboundDbPath()`, `heartbeatPath()`.
 
 ---
 
@@ -55,7 +55,7 @@ CREATE INDEX idx_messages_in_series ON messages_in(series_id);
 
 Content shapes: see [api-details.md §Session DB Schema Details](api-details.md#session-db-schema-details).
 
-**Writers (host):** `insertMessage()` in `src/db/session-db.ts`; `insertTask()`, `insertRecurrence()` in `src/scheduling/tasks.ts`. Each calls `nextEvenSeq()`.
+**Writers (host):** `insertMessage()` in `src/db/session/inbound.ts`; `insertTask()`, `insertRecurrence()` in `src/scheduling/tasks.ts`. Each calls `nextEvenSeq()`.
 **Reader (container):** `container/agent-runner/src/db/messages-in.ts` — polls `status='pending' AND (process_after IS NULL OR process_after <= now)`.
 
 ### 2.2 `delivered`
@@ -71,7 +71,7 @@ CREATE TABLE delivered (
 );
 ```
 
-Writer: `markDelivered()` / `markDeliveryFailed()` in `src/db/session-db.ts`.
+Writer: `markDelivered()` / `markDeliveryFailed()` in `src/db/session/inbound.ts`.
 
 ### 2.3 `destinations`
 
@@ -88,7 +88,7 @@ CREATE TABLE destinations (
 );
 ```
 
-Rewritten wholesale (DELETE + INSERT in a transaction, `replaceDestinations()` in `src/db/session-db.ts`) by `writeDestinations()` (`src/agent-to-agent/write-destinations.ts`) on every container wake and on demand when wiring changes mid-session. The comment on the table in `src/db/schema.ts` is the canonical statement of the refresh semantics.
+Rewritten wholesale (DELETE + INSERT in a transaction, `replaceDestinations()` in `src/db/session/inbound.ts`) by `writeDestinations()` (`src/agent-to-agent/write-destinations.ts`) on every container wake and on demand when wiring changes mid-session. The comment on the table in `src/db/schema.ts` is the canonical statement of the refresh semantics.
 
 ### 2.4 `session_routing`
 
@@ -111,7 +111,7 @@ Written by `writeSessionRouting()` (`src/session/manager.ts`) on every container
 
 Every message (in or out) gets a monotonic integer `seq`, unique _within the session_ across both tables.
 
-- **Host writes even seq** (2, 4, 6, …) to `messages_in` — `nextEvenSeq()` at `src/db/session-db.ts:89`.
+- **Host writes even seq** (2, 4, 6, …) to `messages_in` — `nextEvenSeq()` in `src/db/session/inbound.ts`.
 - **Container writes odd seq** (1, 3, 5, …) to `messages_out` — logic at `container/agent-runner/src/db/messages-out.ts:54` (`max % 2 === 0 ? max + 1 : max + 2`), reading `MAX(seq)` across _both_ tables to preserve global ordering.
 
 Why disjoint? `seq` is the agent-facing message ID. When the agent calls `edit_message(seq=5)` or `add_reaction(seq=6)`, `getMessageIdBySeq()` (`container/agent-runner/src/db/messages-out.ts`) uses the parity to route the lookup: odd → `messages_out`, even → `messages_in`. The parity alone disambiguates without a join. Collisions would break editing.
@@ -161,7 +161,7 @@ CREATE TABLE processing_ack (
 );
 ```
 
-Writer: `container/agent-runner/src/db/messages-in.ts`. Crash recovery: on container startup, stale `processing` entries get cleared (`container/agent-runner/src/db/connection.ts`). Host-side sync: `syncProcessingAcks()` in `src/db/session-db.ts`, called from `src/host-sweep.ts`.
+Writer: `container/agent-runner/src/db/messages-in.ts`. Crash recovery: on container startup, stale `processing` entries get cleared (`container/agent-runner/src/db/connection.ts`). Host-side sync: `syncProcessingAcks()` in `src/db/session/outbound.ts`, called from `src/host-sweep.ts`.
 
 ### 4.3 `session_state`
 
@@ -191,7 +191,7 @@ CREATE TABLE container_state (
 );
 ```
 
-Writer: `setContainerToolInFlight()` / `clearContainerToolInFlight()` in `container/agent-runner/src/db/connection.ts`, called from the tool hooks in `container/agent-runner/src/providers/claude.ts`. Reader: `getContainerState()` in `src/db/session-db.ts`, called from `src/host-sweep.ts`.
+Writer: `setContainerToolInFlight()` / `clearContainerToolInFlight()` in `container/agent-runner/src/db/connection.ts`, called from the tool hooks in `container/agent-runner/src/providers/claude.ts`. Reader: `getContainerState()` in `src/db/session/outbound.ts`, called from `src/host-sweep.ts`.
 
 ---
 

@@ -18,7 +18,6 @@ vi.mock('../container/runner.js', () => ({
   wakeContainer: vi.fn().mockResolvedValue(undefined),
   isContainerRunning: vi.fn().mockReturnValue(false),
   killContainer: vi.fn(),
-  buildAgentImage: vi.fn().mockResolvedValue(undefined),
 }));
 
 // The channel registry resolves the adapter by channel type; tests install one
@@ -44,8 +43,9 @@ import { initTestDb, closeDb } from '../db/connection.js';
 import { runMigrations } from '../db/migrations/index.js';
 import { createAgent } from '../db/agents.js';
 import { createMessagingGroup } from '../db/messaging-groups.js';
-import { getDeliveredIds } from '../db/session-db.js';
-import { resolveSession, outboundDbPath, openInboundDb } from '../session/manager.js';
+import { getDeliveredIds } from '../db/session/inbound.js';
+import { resolveSession, openInboundDb } from '../session/manager.js';
+import { outboundDbPath } from '../session/paths.js';
 import { deliverSessionMessages } from '../delivery.js';
 import { sweepSessionOrWait } from '../host-sweep.js';
 

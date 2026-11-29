@@ -9,7 +9,8 @@ import fs from 'fs';
 import path from 'path';
 import { describe, it, expect, afterEach } from 'vitest';
 
-import { ensureSchema, getInboundSourceSessionId, openInboundDb } from '../../db/session-db.js';
+import { ensureSchema } from '../../../db/session/connection.js';
+import { getInboundSourceSessionId, openInboundDb } from '../../../db/session/inbound.js';
 
 const TEST_DIR = '/tmp/nanomika-session-db-test';
 const DB_PATH = path.join(TEST_DIR, 'inbound.db');

@@ -227,8 +227,8 @@ CREATE TABLE container_configs (
 );
 ```
 
-- **Readers:** `src/container/config.ts`, `src/container/runner.ts`, `src/container/claude-md-compose.ts`
-- **Writers:** `src/db/container-configs.ts` (called from `src/container/agent-init.ts`, `src/container/runner.ts`, and `ncl agents config ...` in `src/cli/resources/agents.ts`)
+- **Readers:** `src/container/config.ts`, `src/container/runner.ts`, `src/container/mounts.ts`, `src/container/claude-md-compose.ts`
+- **Writers:** `src/db/container-configs.ts` (called from `src/container/agent-init.ts`, `src/container/mounts.ts`, and `ncl agents config ...` in `src/cli/resources/agents.ts`)
 
 ---
 

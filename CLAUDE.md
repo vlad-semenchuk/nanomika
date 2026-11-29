@@ -52,8 +52,11 @@ For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the
 | `src/router.ts`                                          | Inbound routing: messaging group → agent → session → `inbound.db` → wake                                                                 |
 | `src/delivery.ts`                                        | Polls `outbound.db`, delivers via adapter, handles system actions (scheduling, agent creation)                                           |
 | `src/host-sweep.ts`                                      | 60s sweep: `processing_ack` sync, stale detection, due-message wake, recurrence                                                          |
-| `src/session/manager.ts`, `src/session/attachments.ts`   | Resolves sessions; opens `inbound.db` / `outbound.db`; manages heartbeat path; attachment naming and safety                              |
-| `src/container/runner.ts`                                | Builds mounts and `docker run` arguments, spawns and kills per-session containers                                                        |
+| `src/session/manager.ts`                                 | Resolves sessions; writes session messages, routing and direct outbound rows; opens `inbound.db` / `outbound.db`                              |
+| `src/session/paths.ts`, `src/session/outbox.ts`, `src/session/attachments.ts` | Session folder and DB paths, heartbeat path; outbox files; attachment naming and path safety                                |
+| `src/container/runner.ts`                                | Spawns, wakes and kills per-session containers; tracks active containers                                                                 |
+| `src/container/mounts.ts`                                | Builds mounts, syncs skill symlinks, builds `docker run` arguments and per-agent images                                                  |
+| `src/db/session/`                                        | `inbound.ts`, `outbound.ts`, `connection.ts`: SQL on the per-session DBs                                                                 |
 | `src/container/runtime.ts`                               | Docker checks (runtime running, image present), host gateway, orphan cleanup                                                             |
 | `src/credential-proxy.ts`                                | Host HTTP proxy that adds the real Anthropic credential to container requests                                                            |
 | `src/command-gate.ts`                                    | Router-side slash-command gate — checks `user_roles` for admin commands                                                                  |
@@ -121,7 +124,7 @@ Key files: `src/db/container-configs.ts`, `src/container/config.ts`, `src/cli/re
 
 The `on_wake` column on `messages_in` ensures wake messages are only picked up by a fresh container's first poll. This prevents a dying container (still in its SIGTERM grace period) from taking the message.
 
-Key files: `src/container/restart.ts`, `src/container/runner.ts` (`killContainer`, `buildAgentImage`), `container/agent-runner/src/db/messages-in.ts` (`getPendingMessages`).
+Key files: `src/container/restart.ts`, `src/container/runner.ts` (`killContainer`), `src/container/mounts.ts` (`buildAgentImage`), `container/agent-runner/src/db/messages-in.ts` (`getPendingMessages`).
 
 ## Secrets and the credential proxy
 
@@ -216,7 +219,7 @@ The agent container runs on **Bun**; the host runs on **Node** (pnpm). They comm
 - **Writing a new named-param SQL insert/update in the container** → use `$name` in both SQL and JS keys: `.run({ $id: msg.id })`. `bun:sqlite` does not auto-strip the prefix the way `better-sqlite3` does on the host. Positional `?` params work normally.
 - **Adding a test in `container/agent-runner/src/`** → import from `bun:test`, not `vitest`. Vitest runs on Node and can't load `bun:sqlite`. `vitest.config.ts` excludes this tree.
 - **Adding a Node CLI the agent invokes at runtime** (like `agent-browser`, `claude-code`) → put it in the Dockerfile's pnpm global-install block, pinned to an exact version via a new `ARG`. Don't use `bun install -g` — that bypasses the pnpm supply-chain policy.
-- **Changing the Dockerfile entrypoint or the spawn command** (`buildContainerArgs` in `src/container/runner.ts`) → keep tini as PID 1 with bun as its direct child, so signals forward cleanly. The image has no `/app/dist`; don't reintroduce a tsc build step.
+- **Changing the Dockerfile entrypoint or the spawn command** (`buildContainerArgs` in `src/container/mounts.ts`) → keep tini as PID 1 with bun as its direct child, so signals forward cleanly. The image has no `/app/dist`; don't reintroduce a tsc build step.
 - **Changing session-DB pragmas** (`container/agent-runner/src/db/connection.ts`) → `journal_mode=DELETE` is load-bearing for cross-mount visibility. Read the comment block at the top of the file first.
 
 ## CJK font support

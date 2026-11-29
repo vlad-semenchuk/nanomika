@@ -13,15 +13,11 @@ import { getActiveSessions, getRunningSessions } from './db/sessions.js';
 import { getAgent } from './db/agents.js';
 import { getDb } from './db/connection.js';
 import { getMessagingGroupByPlatform } from './db/messaging-groups.js';
-import {
-  getDueOutboundMessages,
-  getDeliveredIds,
-  isMidWriteError,
-  markDelivered,
-  markDeliveryFailed,
-} from './db/session-db.js';
+import { getDeliveredIds, markDelivered, markDeliveryFailed } from './db/session/inbound.js';
+import { getDueOutboundMessages, isMidWriteError } from './db/session/outbound.js';
 import { log } from './log.js';
-import { clearOutbox, openInboundDb, openOutboundDb, readOutboxFiles } from './session/manager.js';
+import { openInboundDb, openOutboundDb } from './session/manager.js';
+import { clearOutbox, readOutboxFiles } from './session/outbox.js';
 import { routeAgentMessage } from './agent-to-agent/route.js';
 import { handleCreateAgent } from './agent-to-agent/create-agent.js';
 import {
@@ -259,7 +255,7 @@ async function deliverMessage(
   }
 
   // Read file attachments from outbox if the content declares files.
-  // File I/O lives in session/manager.ts (symmetric with inbound
+  // File I/O lives in session/outbox.ts (symmetric with inbound
   // extractAttachmentFiles) — delivery just hands buffers to the adapter.
   const files =
     Array.isArray(content.files) && content.files.length > 0

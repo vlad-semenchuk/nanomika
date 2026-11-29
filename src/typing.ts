@@ -14,7 +14,7 @@
 import fs from 'fs';
 
 import { getChannelAdapter } from './channels/registry.js';
-import { heartbeatPath } from './session/manager.js';
+import { heartbeatPath } from './session/paths.js';
 
 const TYPING_REFRESH_MS = 4000;
 /**

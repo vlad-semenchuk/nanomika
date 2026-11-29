@@ -17,6 +17,9 @@ vi.mock('../../../container/runner.js', () => ({
   wakeContainer: vi.fn().mockResolvedValue(undefined),
   isContainerRunning: vi.fn().mockReturnValue(false),
   killContainer: vi.fn(),
+}));
+
+vi.mock('../../../container/mounts.js', () => ({
   buildAgentImage: vi.fn().mockResolvedValue(undefined),
 }));
 

@@ -123,7 +123,7 @@ When a container spins up, the agent-runner immediately starts polling its inbou
 Media is not downloaded by the host. Instead:
 
 - A channel adapter either passes attachment URLs through, or includes the file bytes as base64 `data` on the attachment
-- When an attachment carries `data`, the host writes it to the session folder at `inbox/{messageId}/{filename}` and replaces `data` with a `localPath` before writing the `messages_in` row (`src/session/manager.ts`, with path-safety checks)
+- When an attachment carries `data`, the host writes it to the session folder at `inbox/{messageId}/{filename}` and replaces `data` with a `localPath` before writing the `messages_in` row (`src/session/attachments.ts`, with path-safety checks)
 - The agent-runner lists attachments in the prompt text: saved files as `/workspace/inbox/{messageId}/{filename}`, others by URL. The agent uses tools (Read, Bash) to access them.
 
 ### Outbound
@@ -346,7 +346,7 @@ The receiving agent gets a normal chat message, attributed to the sending agent'
 
 **Session folder location:** Not in the agent folder. Separate directory: `data/sessions/{agent_id}/{session_id}/`. Each session folder contains `inbound.db`, `outbound.db`, `outbox/`, `inbox/` and the `.heartbeat` file. The Claude SDK's state lives per agent in `data/sessions/{agent_id}/.claude-shared/` (mounted at `/home/node/.claude`); the SDK session ID to resume is stored in the session's `outbound.db` (`session_state`).
 
-**Container mount structure** (`buildMounts()` in `src/container/runner.ts`):
+**Container mount structure** (`buildMounts()` in `src/container/mounts.ts`):
 
 ```
 /workspace/                 ← mount: session folder (read-write)
@@ -502,7 +502,7 @@ src/db/
   permissions.ts             ← user_roles and agent_members: grants, role checks, membership
   agent-destinations.ts      ← CRUD for agent_destinations
   dropped-messages.ts        ← audit log of dropped messages
-  session-db.ts              ← inbound.db / outbound.db helpers
+  session/                   ← inbound.ts, outbound.ts, connection.ts: inbound.db / outbound.db helpers
 ```
 
 **Principles:**
