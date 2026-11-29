@@ -11,7 +11,7 @@ export function getInstallSlug(projectRoot: string = process.cwd()): string {
   return createHash('sha1').update(projectRoot).digest('hex').slice(0, 8);
 }
 
-/** Docker image base (no tag). e.g. `nanomika-agent-v2-ab12cd34`. */
+/** Docker image base (no tag). e.g. `nanomika-agent-ab12cd34`. */
 export function getContainerImageBase(projectRoot?: string): string {
-  return `nanomika-agent-v2-${getInstallSlug(projectRoot)}`;
+  return `nanomika-agent-${getInstallSlug(projectRoot)}`;
 }

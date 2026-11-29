@@ -1,8 +1,8 @@
 # NanoMika — Central DB Schema
 
-Complete reference for `data/v2.db`, the host-owned admin-plane database. Start with [db.md](db.md) for the three-DB overview, the map, and the cross-mount rules.
+Complete reference for `data/nanomika.db`, the host-owned admin-plane database. Start with [db.md](db.md) for the three-DB overview, the map, and the cross-mount rules.
 
-Access layer: `src/db/` plus the module DB helpers under `src/modules/permissions/db/` and `src/modules/agent-to-agent/db/`. The schema is defined by the migrations in `src/db/migrations/`; there is no separate schema file for the central DB.
+Access layer: `src/db/` plus the module DB helpers under `src/modules/permissions/db/` and `src/modules/agent-to-agent/db/`. The schema is defined by the migration in `src/db/migrations/`; there is no separate schema file for the central DB.
 
 ---
 
@@ -42,7 +42,7 @@ CREATE TABLE messaging_groups (
 );
 ```
 
-- `unknown_sender_policy`: `strict` (drop and record) or `public` (allow). Migration `drop-approvals` rewrote the removed `request_approval` value to `strict`. Chats the router auto-creates start as `strict`.
+- `unknown_sender_policy`: `strict` (drop and record) or `public` (allow). Chats the router auto-creates start as `strict`.
 - **Readers:** `src/router.ts`, `src/delivery.ts`, `src/session-manager.ts`
 - **Writers:** `src/db/messaging-groups.ts` (called from `src/bootstrap.ts`, router auto-create), `ncl messaging-groups`
 
@@ -66,7 +66,7 @@ CREATE TABLE messaging_group_agents (
 );
 ```
 
-Column order and nullability reflect the migrations: 001 created the table, and migration `engage-modes` added the four `engage_*` / `sender_scope` / `ignored_message_policy` columns with `ALTER TABLE ADD COLUMN` (no SQL defaults) and dropped the original `trigger_rules` and `response_scope` columns. Callers always supply values: `ncl wirings create` defaults to `mention` / `all` / `drop`, and `src/bootstrap.ts` wires the CLI chat with `engage_mode = 'pattern'`, `engage_pattern = '.'`.
+The four `engage_*` / `sender_scope` / `ignored_message_policy` columns have no SQL defaults. Callers always supply values: `ncl wirings create` defaults to `mention` / `all` / `drop`, and `src/bootstrap.ts` wires the CLI chat with `engage_mode = 'pattern'`, `engage_pattern = '.'`.
 
 - `session_mode`: `shared` (one session per channel), `per-thread` (one per thread), `agent-shared` (one per agent group across all channels). A threaded adapter in a group chat forces per-thread sessions regardless (except `agent-shared`).
 - `priority`: wirings for a messaging group are read in `priority DESC` order.
@@ -104,6 +104,7 @@ CREATE INDEX idx_user_roles_scope ON user_roles(agent_group_id, role);
 ```
 
 Invariants:
+
 - `role = 'owner'` → must be global (`agent_group_id IS NULL`). Enforced in `grantRole()`. `src/bootstrap.ts` grants `cli:local` the global owner role on first start.
 - `role = 'admin'` → global (NULL) or scoped to one agent group.
 - Admin @ A implies membership in A — no `agent_group_members` row required.
@@ -151,7 +152,7 @@ CREATE INDEX idx_sessions_lookup     ON sessions(messaging_group_id, thread_id);
 
 ### 1.8 `agent_destinations`
 
-Permission ACL *and* name-resolution map for outbound sending. An agent asking to `send_message(to="dev-channel")` must have a row here with `local_name = 'dev-channel'`, or the send is rejected as `unknown destination`.
+Permission ACL _and_ name-resolution map for outbound sending. An agent asking to `send_message(to="dev-channel")` must have a row here with `local_name = 'dev-channel'`, or the send is rejected as `unknown destination`.
 
 ```sql
 CREATE TABLE agent_destinations (
@@ -234,31 +235,16 @@ CREATE TABLE container_configs (
 
 ## 2. Migration system
 
-Migrations live in `src/db/migrations/`, one file per migration, and are listed in order in the `migrations` array in `src/db/migrations/index.ts`. Runner: `runMigrations()` in the same file. It:
+Migrations live in `src/db/migrations/` and are listed in order in the `migrations` array in `src/db/migrations/index.ts`. Runner: `runMigrations()` in the same file. It:
 
 1. Creates `schema_version` (and its unique index on `name`) if absent.
 2. Reads the set of already-applied migration `name`s.
 3. For each migration in the array whose `name` is not recorded, executes `up(db)` inside a transaction and appends a `schema_version` row. The stored `version` is assigned at insert time (`MAX(version) + 1`), so it is an applied-order number, not the migration's own `version` field.
 
-Applied state is keyed on `name`. Files prefixed `module-` hold the tables owned by a module (`src/modules/agent-to-agent/`); they live in the same directory and are registered in the same array.
+Applied state is keyed on `name`.
 
-In array order:
+There is one migration today: `001-initial.ts` (name `initial-schema`). It creates every table and index described in section 1 except `schema_version`, which the runner creates itself.
 
-| Order | File | `name` | Introduces |
-|-------|------|--------|------------|
-| 1 | `001-initial.ts` | `initial-v2-schema` | Core tables: `agent_groups`, `messaging_groups`, `messaging_group_agents`, `users`, `user_roles`, `agent_group_members`, `user_dms` (dropped later by `drop-approvals`), `sessions`, `pending_questions` (dropped later by `drop-pending-questions`) |
-| 2 | `module-agent-to-agent-destinations.ts` | `agent-destinations` | `agent_destinations` + backfill from existing `messaging_group_agents` wirings |
-| 3 | `008-dropped-messages.ts` | `dropped-messages` | `unregistered_senders` |
-| 4 | `009-drop-pending-credentials.ts` | `drop-pending-credentials` | Drops the `pending_credentials` table if present |
-| 5 | `010-engage-modes.ts` | `engage-modes` | Adds `engage_mode`, `engage_pattern`, `sender_scope`, `ignored_message_policy` to `messaging_group_agents`, backfills them, drops `trigger_rules` and `response_scope` |
-| 6 | `011-pending-sender-approvals.ts` | `pending-sender-approvals` | `pending_sender_approvals` (dropped later by `drop-approvals`; kept because later migrations depend on it on a fresh install) |
-| 7 | `012-channel-registration.ts` | `channel-registration` | `messaging_groups.denied_at`, `pending_channel_approvals` (both dropped later by `drop-approvals`) |
-| 8 | `013-approval-render-metadata.ts` | `approval-render-metadata` | `title`, `options_json` on `pending_channel_approvals` and `pending_sender_approvals` (dropped later by `drop-approvals`) |
-| 9 | `014-container-configs.ts` | `container-configs` | `container_configs` — per-agent-group container runtime config |
-| 10 | `016-drop-chat-sdk-state.ts` | `drop-chat-sdk-state` | Drops `chat_sdk_kv`, `chat_sdk_subscriptions`, `chat_sdk_locks`, `chat_sdk_lists` if present |
-| 11 | `017-drop-approvals.ts` | `drop-approvals` | Drops `pending_sender_approvals`, `pending_channel_approvals`, `pending_approvals` and `user_dms`; drops `container_configs.cli_scope` and `messaging_groups.denied_at`; rewrites `request_approval` to `strict` |
-| 12 | `018-drop-pending-questions.ts` | `drop-pending-questions` | Drops `pending_questions` (the interactive question/card feature was removed) |
+To add a migration, create a file in `src/db/migrations/` (for example `002-<what>.ts`) exporting a `Migration` with a unique `name`, and append it to the `migrations` array in `index.ts`. Existing migrations are never edited once applied.
 
-To add a migration, create a file in `src/db/migrations/` exporting a `Migration` with a unique `name`, and append it to the `migrations` array in `index.ts`.
-
-Session DB schemas (`INBOUND_SCHEMA`, `OUTBOUND_SCHEMA`) are **not** versioned here. They're `CREATE TABLE IF NOT EXISTS` so new columns land via the session-DB lazy migration helpers (`migrateDeliveredTable()`, `migrateMessagesInTable()` in `src/db/session-db.ts`) when a session file from an older build is reopened. See [db-session.md](db-session.md).
+Session DB schemas (`INBOUND_SCHEMA`, `OUTBOUND_SCHEMA`) are not versioned here. They are constants in `src/db/schema.ts`, applied to each new session file. See [db-session.md](db-session.md).

@@ -227,7 +227,7 @@ function formatSystemMessage(msg: MessageInRow): string {
  * Requires BOTH sender and text — if only id is present the reply_to attribute
  * on the parent <message> carries the link without an inline preview.
  *
- * No truncation here (v1 didn't truncate).
+ * No truncation here.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function formatReplyContext(replyTo: any): string {

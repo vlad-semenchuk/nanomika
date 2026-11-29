@@ -23,9 +23,9 @@ The container image also has pnpm + Node inside for global CLIs (`@anthropic-ai/
 
 ## Lockfiles
 
-| Tree | Lockfile | Manager | Regenerate after dep change |
-|------|----------|---------|----------------------------|
-| Host | `pnpm-lock.yaml` | pnpm 10 | `pnpm install` |
+| Tree         | Lockfile                          | Manager  | Regenerate after dep change                |
+| ------------ | --------------------------------- | -------- | ------------------------------------------ |
+| Host         | `pnpm-lock.yaml`                  | pnpm 10  | `pnpm install`                             |
 | Agent-runner | `container/agent-runner/bun.lock` | Bun 1.3+ | `cd container/agent-runner && bun install` |
 
 Both are committed. CI installs both with `--frozen-lockfile`, and the Dockerfile runs `bun install --frozen-lockfile` — any drift between `package.json` and lockfile fails the build.
@@ -38,7 +38,7 @@ Both are committed. CI installs both with `--frozen-lockfile`, and the Dockerfil
 
 ## Image build surface
 
-`container/Dockerfile` is a single-stage build on `node:24-slim`. Build it with `pnpm run build:image` (runs `container/build.sh`), which tags it `nanomika-agent-v2-<first 8 hex chars of sha1(checkout path)>:latest` — the same name `src/install-slug.ts` computes for the host and spawns (`CONTAINER_IMAGE_BASE` overrides the name in `build.sh`; the host spawns `CONTAINER_IMAGE` instead when that is set).
+`container/Dockerfile` is a single-stage build on `node:24-slim`. Build it with `pnpm run build:image` (runs `container/build.sh`), which tags it `nanomika-agent-<first 8 hex chars of sha1(checkout path)>:latest` — the same name `src/install-slug.ts` computes for the host and spawns (`CONTAINER_IMAGE_BASE` overrides the name in `build.sh`; the host spawns `CONTAINER_IMAGE` instead when that is set).
 
 - **Pinned ARGs** — `BUN_VERSION`, `CLAUDE_CODE_VERSION`, `PNPM_VERSION`, `AGENT_BROWSER_VERSION`. The base image is pinned by digest. Bump deliberately in PRs.
 - **CJK fonts** — `ARG INSTALL_CJK_FONTS=false`. `container/build.sh` reads `INSTALL_CJK_FONTS` from `.env` and passes it through. Default build saves ~200MB; opt in when the user works with Chinese/Japanese/Korean content.
@@ -72,4 +72,3 @@ Any failure fails the PR.
 - **Agent-runner tests run under `bun:test`, not vitest.** `vitest.config.ts` only includes `*.test.ts` files under `src/` (host tests live in `src/test/`, mirroring the source tree) and the top-level scripts directory (e.g. `scripts/q.test.ts`), so the `container/agent-runner/` tree is never picked up — vitest runs on Node and can't load `bun:sqlite`.
 - **No tsc build step in the container image.** Adding one would put a compile step back on every session wake.
 - **Global container CLIs stay on pnpm, not Bun.** `agent-browser`, `@anthropic-ai/claude-code` and any future Node CLIs the agent invokes should be pinned versions under the Dockerfile's pnpm global-install block. `bun install -g` would bypass the pnpm `only-built-dependencies` allowlist.
-

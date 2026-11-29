@@ -4,7 +4,7 @@ import type { Migration } from './index.js';
 
 export const migration001: Migration = {
   version: 1,
-  name: 'initial-v2-schema',
+  name: 'initial-schema',
   up(db: Database.Database) {
     db.exec(`
       CREATE TABLE agent_groups (
@@ -26,15 +26,22 @@ export const migration001: Migration = {
         UNIQUE(channel_type, platform_id)
       );
 
+      -- engage_mode            'pattern' | 'mention' | 'mention-sticky'
+      -- engage_pattern         regex; required when engage_mode='pattern'
+      --                        ('.' matches everything)
+      -- sender_scope           'all' | 'known'
+      -- ignored_message_policy 'drop' | 'accumulate'
       CREATE TABLE messaging_group_agents (
-        id                 TEXT PRIMARY KEY,
-        messaging_group_id TEXT NOT NULL REFERENCES messaging_groups(id),
-        agent_group_id     TEXT NOT NULL REFERENCES agent_groups(id),
-        trigger_rules      TEXT,
-        response_scope     TEXT DEFAULT 'all',
-        session_mode       TEXT DEFAULT 'shared',
-        priority           INTEGER DEFAULT 0,
-        created_at         TEXT NOT NULL,
+        id                     TEXT PRIMARY KEY,
+        messaging_group_id     TEXT NOT NULL REFERENCES messaging_groups(id),
+        agent_group_id         TEXT NOT NULL REFERENCES agent_groups(id),
+        session_mode           TEXT DEFAULT 'shared',
+        priority               INTEGER DEFAULT 0,
+        created_at             TEXT NOT NULL,
+        engage_mode            TEXT,
+        engage_pattern         TEXT,
+        sender_scope           TEXT,
+        ignored_message_policy TEXT,
         UNIQUE(messaging_group_id, agent_group_id)
       );
 
@@ -68,20 +75,6 @@ export const migration001: Migration = {
         PRIMARY KEY (user_id, agent_group_id)
       );
 
-      -- DM channel cache: for each (user, channel) pair, which messaging_group
-      -- row is their direct-message channel. Populated on demand by
-      -- ensureUserDm() — either from adapter.openDM() for channels that
-      -- distinguish user id from DM chat id (Discord, Slack, Teams) or by
-      -- pointing directly at the user's handle for channels where they're
-      -- the same (Telegram, WhatsApp, iMessage, email, Matrix).
-      CREATE TABLE user_dms (
-        user_id            TEXT NOT NULL REFERENCES users(id),
-        channel_type       TEXT NOT NULL,
-        messaging_group_id TEXT NOT NULL REFERENCES messaging_groups(id),
-        resolved_at        TEXT NOT NULL,
-        PRIMARY KEY (user_id, channel_type)
-      );
-
       CREATE TABLE sessions (
         id                 TEXT PRIMARY KEY,
         agent_group_id     TEXT NOT NULL REFERENCES agent_groups(id),
@@ -96,17 +89,50 @@ export const migration001: Migration = {
       CREATE INDEX idx_sessions_agent_group ON sessions(agent_group_id);
       CREATE INDEX idx_sessions_lookup ON sessions(messaging_group_id, thread_id);
 
-      CREATE TABLE pending_questions (
-        question_id    TEXT PRIMARY KEY,
-        session_id     TEXT NOT NULL REFERENCES sessions(id),
-        message_out_id TEXT NOT NULL,
-        platform_id    TEXT,
-        channel_type   TEXT,
-        thread_id      TEXT,
-        title          TEXT NOT NULL,
-        options_json   TEXT NOT NULL,
-        created_at     TEXT NOT NULL
+      CREATE TABLE unregistered_senders (
+        channel_type       TEXT NOT NULL,
+        platform_id        TEXT NOT NULL,
+        user_id            TEXT,
+        sender_name        TEXT,
+        reason             TEXT NOT NULL,
+        messaging_group_id TEXT,
+        agent_group_id     TEXT,
+        message_count      INTEGER NOT NULL DEFAULT 1,
+        first_seen         TEXT NOT NULL,
+        last_seen          TEXT NOT NULL,
+        PRIMARY KEY (channel_type, platform_id)
       );
+      CREATE INDEX idx_unregistered_senders_last_seen ON unregistered_senders(last_seen);
+
+      CREATE TABLE container_configs (
+        agent_group_id          TEXT PRIMARY KEY REFERENCES agent_groups(id) ON DELETE CASCADE,
+        provider                TEXT,
+        model                   TEXT,
+        effort                  TEXT,
+        image_tag               TEXT,
+        assistant_name          TEXT,
+        max_messages_per_prompt INTEGER,
+        skills                  TEXT NOT NULL DEFAULT '"all"',
+        mcp_servers             TEXT NOT NULL DEFAULT '{}',
+        packages_apt            TEXT NOT NULL DEFAULT '[]',
+        packages_npm            TEXT NOT NULL DEFAULT '[]',
+        additional_mounts       TEXT NOT NULL DEFAULT '[]',
+        updated_at              TEXT NOT NULL
+      );
+
+      -- Per-agent named map of allowed message targets. A row is both the
+      -- routing entry and the ACL: no row = unauthorized.
+      -- target_type 'channel' references messaging_groups(id),
+      -- 'agent' references agent_groups(id). Names are scoped per source agent.
+      CREATE TABLE agent_destinations (
+        agent_group_id  TEXT NOT NULL REFERENCES agent_groups(id),
+        local_name      TEXT NOT NULL,
+        target_type     TEXT NOT NULL,
+        target_id       TEXT NOT NULL,
+        created_at      TEXT NOT NULL,
+        PRIMARY KEY (agent_group_id, local_name)
+      );
+      CREATE INDEX idx_agent_dest_target ON agent_destinations(target_type, target_id);
     `);
   },
 };

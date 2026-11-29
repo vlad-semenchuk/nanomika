@@ -2,8 +2,7 @@
  * Task DB helpers used by the scheduling module.
  *
  * Tasks are `messages_in` rows with `kind='task'`. This module doesn't own
- * its own table — it piggybacks on the core schema. That's why there's no
- * `module-scheduling-*.ts` migration file.
+ * its own table — it piggybacks on the core schema..
  *
  * cancel/pause/resume match any live row in the series, not just the exact id.
  * Recurring tasks get a new row per occurrence (see handleRecurrence), all

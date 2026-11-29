@@ -1,5 +1,5 @@
 /**
- * v2 Channel Adapter interface.
+ * Channel Adapter interface.
  *
  * Channel adapters bridge NanoMika with messaging platforms (Discord, Slack, etc.).
  * Each adapter implements `ChannelAdapter` directly and registers itself with the channel registry.
@@ -103,7 +103,7 @@ export interface ConversationInfo {
   isGroup: boolean;
 }
 
-/** The v2 channel adapter contract. */
+/** The channel adapter contract. */
 export interface ChannelAdapter {
   name: string;
   channelType: string;

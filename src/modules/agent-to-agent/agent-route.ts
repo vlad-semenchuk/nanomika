@@ -132,9 +132,9 @@ export interface RoutableAgentMessage {
  *    me, which target session was driving? Route the reply there, since
  *    that's the session most plausibly in active conversation.
  *
- * 3. **Newest active session**: legacy heuristic. Used when no prior a2a
- *    has been recorded with `source_session_id` (e.g. fresh installs,
- *    pre-migration data).
+ * 3. **Default target session**: used when no prior a2a has been recorded
+ *    with `source_session_id` (e.g. the first message between two agents).
+ *    Resolves the target's agent-shared session.
  */
 function resolveTargetSession(msg: RoutableAgentMessage, sourceSession: Session, targetAgentGroupId: string): Session {
   const srcDb = openInboundDb(sourceSession.agent_group_id, sourceSession.id);
@@ -145,8 +145,8 @@ function resolveTargetSession(msg: RoutableAgentMessage, sourceSession: Session,
     }
     if (!originSessionId) {
       // Peer-affinity fallback — covers the case where the container's
-      // outbound write didn't carry in_reply_to (e.g. legacy MCP send_message
-      // path, container running pre-fix code).
+      // outbound write didn't carry in_reply_to (e.g. the send_message MCP
+      // tool path).
       originSessionId = getMostRecentPeerSourceSessionId(srcDb, targetAgentGroupId);
     }
   } finally {

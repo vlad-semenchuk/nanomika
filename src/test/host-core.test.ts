@@ -1,5 +1,5 @@
 /**
- * Integration tests for the v2 host core.
+ * Integration tests for the host core.
  * Tests routing, session creation, message writing, and delivery
  * without spawning actual containers.
  */
@@ -42,7 +42,7 @@ vi.mock('../container-runner.js', () => ({
 // Override DATA_DIR for tests
 vi.mock('../config.js', async () => {
   const actual = await vi.importActual('../config.js');
-  return { ...actual, DATA_DIR: '/tmp/nanomika-test-host' };
+  return { ...actual, DATA_DIR: '/tmp/nanomika-test-host', SESSIONS_DIR: '/tmp/nanomika-test-host' + '/sessions' };
 });
 
 function now() {

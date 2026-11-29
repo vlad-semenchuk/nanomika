@@ -19,7 +19,11 @@ vi.mock('../../../container-runner.js', () => ({
 
 vi.mock('../../../config.js', async () => {
   const actual = await vi.importActual('../../../config.js');
-  return { ...actual, DATA_DIR: '/tmp/nanomika-test-cli-destinations' };
+  return {
+    ...actual,
+    DATA_DIR: '/tmp/nanomika-test-cli-destinations',
+    SESSIONS_DIR: '/tmp/nanomika-test-cli-destinations' + '/sessions',
+  };
 });
 
 const TEST_DIR = '/tmp/nanomika-test-cli-destinations';

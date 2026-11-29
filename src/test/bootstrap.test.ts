@@ -9,6 +9,7 @@ vi.mock('../config.js', async () => {
   return {
     ...actual,
     DATA_DIR: '/tmp/nanomika-test-bootstrap/data',
+    SESSIONS_DIR: '/tmp/nanomika-test-bootstrap/data/sessions',
     GROUPS_DIR: '/tmp/nanomika-test-bootstrap/groups',
   };
 });

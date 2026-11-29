@@ -89,10 +89,10 @@ describe('ensureAgentImagePresent', () => {
   it('does nothing when the image exists', () => {
     mockExecSync.mockReturnValueOnce('[]');
 
-    ensureAgentImagePresent('nanomika-agent-v2-abc12345:latest');
+    ensureAgentImagePresent('nanomika-agent-abc12345:latest');
 
     expect(mockExecSync).toHaveBeenCalledWith(
-      `${CONTAINER_RUNTIME_BIN} image inspect nanomika-agent-v2-abc12345:latest`,
+      `${CONTAINER_RUNTIME_BIN} image inspect nanomika-agent-abc12345:latest`,
       expect.any(Object),
     );
   });
@@ -103,7 +103,7 @@ describe('ensureAgentImagePresent', () => {
       throw new Error('No such image');
     });
 
-    expect(() => ensureAgentImagePresent('nanomika-agent-v2-abc12345:latest')).toThrow('pnpm run build:image');
+    expect(() => ensureAgentImagePresent('nanomika-agent-abc12345:latest')).toThrow('pnpm run build:image');
     expect(errSpy.mock.calls.flat().join('\n')).toContain('pnpm run build:image');
     errSpy.mockRestore();
   });

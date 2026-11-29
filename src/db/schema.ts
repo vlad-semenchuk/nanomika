@@ -6,7 +6,7 @@
  *   inbound.db  — host writes, container reads (read-only mount or open read-only)
  *   outbound.db — container writes, host reads (read-only open)
  *
- * The central database (data/v2.db) is not defined here: the migrations in
+ * The central database (data/nanomika.db) is not defined here: the migrations in
  * ./migrations/ create it, and docs/db-central.md describes its tables.
  */
 
@@ -31,8 +31,7 @@ CREATE TABLE IF NOT EXISTS messages_in (
   -- For agent-to-agent inbound rows: the source session that emitted the
   -- triggering outbound. Used as a return path when the target replies —
   -- the reply routes back to this exact session, not to the source agent
-  -- group's "newest" session. NULL on channel-side inbound and on a2a rows
-  -- written before this column existed.
+  -- group's "newest" session. NULL on channel-side inbound rows.
   source_session_id TEXT,
   on_wake        INTEGER NOT NULL DEFAULT 0
                -- 1 = only deliver on the container's first poll (fresh start).

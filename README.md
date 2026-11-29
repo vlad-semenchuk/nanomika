@@ -85,7 +85,7 @@ Every resource explains itself with `ncl <resource> help`. The resources are `gr
           ▼                                           │
  ┌───────────────────── host (Node) ─────────────────────────┐
  │  channel adapter → router ──────────┐   delivery → adapter │
- │  central DB: data/v2.db             │       ▲              │
+ │  central DB: data/nanomika.db             │       ▲              │
  │  credential proxy (adds the key)    │       │              │
  └─────────────────────────────────────┼───────┼──────────────┘
                                        ▼       │
@@ -99,25 +99,25 @@ Every resource explains itself with `ncl <resource> help`. The resources are `gr
 ```
 
 - A channel adapter receives a message and hands it to the router.
-- The router finds the chat (a *messaging group*), the agent wired to it (an *agent group*) and the *session*, writes the message to that session's `inbound.db`, and starts the container if it is not running.
+- The router finds the chat (a _messaging group_), the agent wired to it (an _agent group_) and the _session_, writes the message to that session's `inbound.db`, and starts the container if it is not running.
 - The agent-runner in the container polls `inbound.db`, runs Claude, and writes replies to `outbound.db`.
 - The host polls `outbound.db` and delivers replies through the same adapter.
 
 Each of the two session files has exactly one writer, and they are the only link between host and container.
 
-| Path | What it is |
-|---|---|
-| `src/index.ts` | Entry point: startup checks, database, first-start bootstrap, proxy, channels, delivery, sweep |
-| `src/router.ts` | Inbound routing |
-| `src/delivery.ts` | Outbound delivery and system actions |
-| `src/container-runner.ts` | Starts and stops agent containers |
-| `src/credential-proxy.ts` | Adds the real credential to API requests from containers |
-| `src/channels/` | Channel adapters and their registry |
-| `src/cli/` | The `ncl` admin CLI |
-| `src/db/` | Central database and migrations |
-| `container/agent-runner/` | The code that runs inside the container |
-| `groups/<folder>/` | Per-agent files (instructions, skills). Not committed. |
-| `data/` | Databases, sockets and session files. Not committed. |
+| Path                      | What it is                                                                                     |
+| ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `src/index.ts`            | Entry point: startup checks, database, first-start bootstrap, proxy, channels, delivery, sweep |
+| `src/router.ts`           | Inbound routing                                                                                |
+| `src/delivery.ts`         | Outbound delivery and system actions                                                           |
+| `src/container-runner.ts` | Starts and stops agent containers                                                              |
+| `src/credential-proxy.ts` | Adds the real credential to API requests from containers                                       |
+| `src/channels/`           | Channel adapters and their registry                                                            |
+| `src/cli/`                | The `ncl` admin CLI                                                                            |
+| `src/db/`                 | Central database and migrations                                                                |
+| `container/agent-runner/` | The code that runs inside the container                                                        |
+| `groups/<folder>/`        | Per-agent files (instructions, skills). Not committed.                                         |
+| `data/`                   | Databases, sockets and session files. Not committed.                                           |
 
 ## Adding a channel
 
@@ -127,14 +127,14 @@ A channel is one file under `src/channels/` that implements the `ChannelAdapter`
 
 Secrets and a few settings live in `.env`. See [.env.example](.env.example) for the full list.
 
-| Variable | Purpose |
-|---|---|
-| `ANTHROPIC_API_KEY` | API key. One credential is required. |
-| `CLAUDE_CODE_OAUTH_TOKEN` | Alternative: a Claude subscription token |
-| `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` | Alternative: a bearer token and endpoint for an Anthropic-compatible gateway |
-| `ASSISTANT_NAME` | Name of the first agent (default `Andy`) |
-| `TZ` | Timezone for scheduled tasks (default: the system timezone) |
-| `INSTALL_CJK_FONTS` | `true` adds Chinese, Japanese and Korean fonts to the agent image. Rebuild the image after changing it. |
+| Variable                                     | Purpose                                                                                                 |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`                          | API key. One credential is required.                                                                    |
+| `CLAUDE_CODE_OAUTH_TOKEN`                    | Alternative: a Claude subscription token                                                                |
+| `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` | Alternative: a bearer token and endpoint for an Anthropic-compatible gateway                            |
+| `ASSISTANT_NAME`                             | Name of the first agent (default `Andy`)                                                                |
+| `TZ`                                         | Timezone for scheduled tasks (default: the system timezone)                                             |
+| `INSTALL_CJK_FONTS`                          | `true` adds Chinese, Japanese and Korean fonts to the agent image. Rebuild the image after changing it. |
 
 A few settings are read from the process environment instead, for example `LOG_LEVEL=debug pnpm start`.
 
@@ -155,16 +155,16 @@ See [docs/SECURITY.md](docs/SECURITY.md) for the full model.
 
 ## Troubleshooting
 
-| Symptom | Fix |
-|---|---|
-| `FATAL: no Anthropic credential found in .env` | Set `ANTHROPIC_API_KEY` (or one of the alternatives) in `.env` |
-| `FATAL: Container runtime failed to start` | Start Docker, check `docker info` |
-| `FATAL: agent image … not found` | `pnpm run build:image` |
-| `FATAL: the socket path is too long` | Move the checkout to a shorter path |
-| `FATAL: port 3001 is in use` | Another host is running from this checkout; stop it, or set `CREDENTIAL_PROXY_PORT` |
-| `chat: cannot reach NanoMika host` | Start the host with `pnpm start` in another terminal |
-| The host waits before starting | It was restarted several times in quick succession and is backing off. A clean stop with Ctrl-C resets this. |
-| No reply | Read the host's terminal output. `pnpm run ncl sessions list` and `pnpm run ncl dropped-messages list` show whether the message was routed. |
+| Symptom                                        | Fix                                                                                                                                         |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FATAL: no Anthropic credential found in .env` | Set `ANTHROPIC_API_KEY` (or one of the alternatives) in `.env`                                                                              |
+| `FATAL: Container runtime failed to start`     | Start Docker, check `docker info`                                                                                                           |
+| `FATAL: agent image … not found`               | `pnpm run build:image`                                                                                                                      |
+| `FATAL: the socket path is too long`           | Move the checkout to a shorter path                                                                                                         |
+| `FATAL: port 3001 is in use`                   | Another host is running from this checkout; stop it, or set `CREDENTIAL_PROXY_PORT`                                                         |
+| `chat: cannot reach NanoMika host`             | Start the host with `pnpm start` in another terminal                                                                                        |
+| The host waits before starting                 | It was restarted several times in quick succession and is backing off. A clean stop with Ctrl-C resets this.                                |
+| No reply                                       | Read the host's terminal output. `pnpm run ncl sessions list` and `pnpm run ncl dropped-messages list` show whether the message was routed. |
 
 The host logs to its terminal. After changing files under `container/`, run `pnpm run build:image` again.
 
@@ -182,14 +182,14 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Documentation
 
-| Doc | Covers |
-|---|---|
-| [docs/architecture.md](docs/architecture.md) | The full architecture |
-| [docs/writing-a-channel.md](docs/writing-a-channel.md) | Adding your own channel |
-| [docs/isolation-model.md](docs/isolation-model.md) | Sharing or separating agents and sessions across chats |
-| [docs/SECURITY.md](docs/SECURITY.md) | Security model |
-| [docs/db.md](docs/db.md) | The databases |
-| [docs/README.md](docs/README.md) | Index of all docs |
+| Doc                                                    | Covers                                                 |
+| ------------------------------------------------------ | ------------------------------------------------------ |
+| [docs/architecture.md](docs/architecture.md)           | The full architecture                                  |
+| [docs/writing-a-channel.md](docs/writing-a-channel.md) | Adding your own channel                                |
+| [docs/isolation-model.md](docs/isolation-model.md)     | Sharing or separating agents and sessions across chats |
+| [docs/SECURITY.md](docs/SECURITY.md)                   | Security model                                         |
+| [docs/db.md](docs/db.md)                               | The databases                                          |
+| [docs/README.md](docs/README.md)                       | Index of all docs                                      |
 
 ## License
 

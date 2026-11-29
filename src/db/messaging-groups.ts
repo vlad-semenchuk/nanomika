@@ -112,8 +112,7 @@ export function deleteMessagingGroup(id: string): void {
  * The destination row is skipped if one already exists for the same target,
  * so re-wiring is a no-op. The local_name uses the messaging group's `name`
  * field when set, falling back to `${channel_type}-${mg_id prefix}`, with
- * a numeric suffix to break collisions within the agent's namespace. This
- * mirrors the backfill logic in migration 004.
+ * a numeric suffix to break collisions within the agent's namespace..
  */
 export function createMessagingGroupAgent(mga: MessagingGroupAgent): void {
   getDb()

@@ -17,7 +17,7 @@ flowchart TB
     Runner["Container Runner<br/>(src/container-runner.ts)<br/>docker run"]
     Delivery["Delivery Poller<br/>(src/delivery.ts)<br/>1s active / 60s sweep"]
     Sweep["Host Sweep<br/>(src/host-sweep.ts)<br/>heartbeat, retry, recurrence"]
-    Central[("Central DB<br/>data/v2.db<br/>agent_groups<br/>messaging_groups<br/>messaging_group_agents<br/>sessions")]
+    Central[("Central DB<br/>data/nanomika.db<br/>agent_groups<br/>messaging_groups<br/>messaging_group_agents<br/>sessions")]
     Proxy["Credential Proxy<br/>(src/credential-proxy.ts, :3001)<br/>injects real key from .env"]
   end
 
@@ -177,11 +177,11 @@ erDiagram
 
 ### Isolation Level Cheatsheet
 
-| Level | `session_mode` | What's shared | Example |
-|---|---|---|---|
-| 1. Shared session | `agent-shared` | Workspace + memory + conversation | CLI + a Slack channel in one conversation |
-| 2. Same agent, separate sessions | `shared` / `per-thread` | Workspace + memory only | One agent across 3 Slack channels |
-| 3. Separate agent groups | (different `agent_group_id`) | Nothing | Personal vs work channels |
+| Level                            | `session_mode`               | What's shared                     | Example                                   |
+| -------------------------------- | ---------------------------- | --------------------------------- | ----------------------------------------- |
+| 1. Shared session                | `agent-shared`               | Workspace + memory + conversation | CLI + a Slack channel in one conversation |
+| 2. Same agent, separate sessions | `shared` / `per-thread`      | Workspace + memory only           | One agent across 3 Slack channels         |
+| 3. Separate agent groups         | (different `agent_group_id`) | Nothing                           | Personal vs work channels                 |
 
 ## Two-DB Split (why)
 

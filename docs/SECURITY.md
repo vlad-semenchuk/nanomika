@@ -4,13 +4,13 @@ NanoMika is built for one person running it on their own machine. This page says
 
 ## Who is trusted
 
-| Party | Trust | Why |
-|---|---|---|
-| The operator (the OS user who runs the host) | Full | Owns the machine, `.env`, the databases and the local sockets |
-| Owners and admins (`user_roles`) | High | Administer agents, wirings and members through `ncl` |
-| Members of an agent group | Limited | May talk to that agent. Cannot change anything. |
-| Unknown senders | None | Dropped under `strict`, accepted under `public` |
-| Agents (code in containers) | Sandboxed | Act on message content, which can carry prompt injection |
+| Party                                        | Trust     | Why                                                           |
+| -------------------------------------------- | --------- | ------------------------------------------------------------- |
+| The operator (the OS user who runs the host) | Full      | Owns the machine, `.env`, the databases and the local sockets |
+| Owners and admins (`user_roles`)             | High      | Administer agents, wirings and members through `ncl`          |
+| Members of an agent group                    | Limited   | May talk to that agent. Cannot change anything.               |
+| Unknown senders                              | None      | Dropped under `strict`, accepted under `public`               |
+| Agents (code in containers)                  | Sandboxed | Act on message content, which can carry prompt injection      |
 
 ## 1. Container isolation
 
@@ -22,17 +22,17 @@ Every session runs in its own Docker container, started with `--rm` and removed 
 
 Mounted into every container:
 
-| Host path | In the container | Access |
-|---|---|---|
-| `data/v2-sessions/<agent-group-id>/<session-id>/` | `/workspace` | read-write |
-| `groups/<folder>/` | `/workspace/agent` | read-write |
-| `groups/<folder>/container.json`, composed `CLAUDE.md`, instruction fragments | under `/workspace/agent` | read-only |
-| `data/v2-sessions/<agent-group-id>/.claude-shared/` | `/home/node/.claude` | read-write |
-| `container/agent-runner/src/` | `/app/src` | read-only |
-| `container/skills/` | `/app/skills` | read-only |
-| `container/CLAUDE.md` | `/app/CLAUDE.md` | read-only |
+| Host path                                                                     | In the container         | Access     |
+| ----------------------------------------------------------------------------- | ------------------------ | ---------- |
+| `data/sessions/<agent-group-id>/<session-id>/`                                | `/workspace`             | read-write |
+| `groups/<folder>/`                                                            | `/workspace/agent`       | read-write |
+| `groups/<folder>/container.json`, composed `CLAUDE.md`, instruction fragments | under `/workspace/agent` | read-only  |
+| `data/sessions/<agent-group-id>/.claude-shared/`                              | `/home/node/.claude`     | read-write |
+| `container/agent-runner/src/`                                                 | `/app/src`               | read-only  |
+| `container/skills/`                                                           | `/app/skills`            | read-only  |
+| `container/CLAUDE.md`                                                         | `/app/CLAUDE.md`         | read-only  |
 
-The project root, `.env`, `data/v2.db` and other agents' folders are never mounted.
+The project root, `.env`, `data/nanomika.db` and other agents' folders are never mounted.
 
 Docker isolation is weaker than a virtual machine. A container escape in Docker or the kernel would defeat it.
 
@@ -79,10 +79,10 @@ Any process running as your OS user can connect to them and act as the owner. Ot
 
 Each chat (messaging group) has a policy for senders the agent does not know:
 
-| `unknown_sender_policy` | Effect |
-|---|---|
-| `strict` | The message is dropped and recorded as `unknown_sender_strict`. Add the sender with `ncl members add`. |
-| `public` | Anyone in the chat is accepted |
+| `unknown_sender_policy` | Effect                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------ |
+| `strict`                | The message is dropped and recorded as `unknown_sender_strict`. Add the sender with `ncl members add`. |
+| `public`                | Anyone in the chat is accepted                                                                         |
 
 A sender is known when they are an owner, an admin (global or for that agent group) or a member of the agent group. A wiring can also require known senders in a `public` chat (`sender_scope: known`).
 

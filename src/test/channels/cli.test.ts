@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../config.js', async () => {
   const actual = await vi.importActual('../../config.js');
-  return { ...actual, DATA_DIR: '/tmp/nanomika-test-cli' };
+  return { ...actual, DATA_DIR: '/tmp/nanomika-test-cli', SESSIONS_DIR: '/tmp/nanomika-test-cli' + '/sessions' };
 });
 
 import type { ChannelSetup } from '../../channels/adapter.js';

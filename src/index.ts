@@ -4,11 +4,10 @@
  * Thin orchestrator: init DB, run migrations, start channel adapters,
  * start delivery polls, start sweep, handle shutdown.
  */
-import path from 'path';
 
 import type { Server } from 'http';
 
-import { CONTAINER_IMAGE, CREDENTIAL_PROXY_PORT, DATA_DIR } from './config.js';
+import { CONTAINER_IMAGE, CREDENTIAL_PROXY_PORT, CENTRAL_DB_PATH } from './config.js';
 import { bootstrapFirstAgent } from './bootstrap.js';
 import { enforceStartupBackoff, resetCircuitBreaker } from './circuit-breaker.js';
 import { ensureCredentialsConfigured, startCredentialProxy } from './credential-proxy.js';
@@ -82,10 +81,9 @@ async function main(): Promise<void> {
   await enforceStartupBackoff();
 
   // 1. Init central DB
-  const dbPath = path.join(DATA_DIR, 'v2.db');
-  const db = initDb(dbPath);
+  const db = initDb(CENTRAL_DB_PATH);
   runMigrations(db);
-  log.info('Central DB ready', { path: dbPath });
+  log.info('Central DB ready', { path: CENTRAL_DB_PATH });
 
   // 1b. First start: create the first agent and wire it to the local CLI
   // when the DB has no agent groups. No-op afterwards.

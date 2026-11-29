@@ -20,6 +20,8 @@ const HOME_DIR = process.env.HOME || os.homedir();
 export const MOUNT_ALLOWLIST_PATH = path.join(HOME_DIR, '.config', 'nanomika', 'mount-allowlist.json');
 export const GROUPS_DIR = path.resolve(PROJECT_ROOT, 'groups');
 export const DATA_DIR = path.resolve(PROJECT_ROOT, 'data');
+export const CENTRAL_DB_PATH = path.join(DATA_DIR, 'nanomika.db');
+export const SESSIONS_DIR = path.join(DATA_DIR, 'sessions');
 
 // Per-checkout image tag so two installs on the same host don't share one
 // image and overwrite each other on rebuild.

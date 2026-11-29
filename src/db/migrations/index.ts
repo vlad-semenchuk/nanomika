@@ -2,17 +2,6 @@ import type Database from 'better-sqlite3';
 
 import { log } from '../../log.js';
 import { migration001 } from './001-initial.js';
-import { moduleAgentToAgentDestinations } from './module-agent-to-agent-destinations.js';
-import { migration008 } from './008-dropped-messages.js';
-import { migration009 } from './009-drop-pending-credentials.js';
-import { migration010 } from './010-engage-modes.js';
-import { migration011 } from './011-pending-sender-approvals.js';
-import { migration012 } from './012-channel-registration.js';
-import { migration013 } from './013-approval-render-metadata.js';
-import { migration014 } from './014-container-configs.js';
-import { migration016 } from './016-drop-chat-sdk-state.js';
-import { migration017 } from './017-drop-approvals.js';
-import { migration018 } from './018-drop-pending-questions.js';
 
 export interface Migration {
   version: number;
@@ -20,20 +9,7 @@ export interface Migration {
   up: (db: Database.Database) => void;
 }
 
-const migrations: Migration[] = [
-  migration001,
-  moduleAgentToAgentDestinations,
-  migration008,
-  migration009,
-  migration010,
-  migration011,
-  migration012,
-  migration013,
-  migration014,
-  migration016,
-  migration017,
-  migration018,
-];
+const migrations: Migration[] = [migration001];
 
 export function runMigrations(db: Database.Database): void {
   db.exec(`
@@ -45,12 +21,9 @@ export function runMigrations(db: Database.Database): void {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_schema_version_name ON schema_version(name);
   `);
 
-  // Uniqueness is keyed on `name`, not `version`. This lets module
-  // migrations (added later by install skills) pick arbitrary version
-  // numbers without coordinating across modules. `version` stays on
-  // the Migration object as an ordering hint within the barrel array;
-  // the stored `version` column is auto-assigned at insert time as an
-  // applied-order number.
+  // Applied migrations are keyed by `name`; `version` is an ordering hint
+  // within the `migrations` array, and the stored `version` column is an
+  // applied-order number assigned at insert time.
   const applied = new Set<string>(
     (db.prepare('SELECT name FROM schema_version').all() as { name: string }[]).map((r) => r.name),
   );

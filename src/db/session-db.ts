@@ -249,7 +249,7 @@ export interface ContainerState {
 
 /**
  * Read the container's current tool-in-flight state, if any. Returns null
- * when either the table doesn't exist yet (older session DB) or no tool is
+ * when the table is unreadable or no tool is
  * active. Host sweep reads this to widen stuck-detection tolerance while
  * Bash is running with a long declared timeout.
  */
@@ -263,7 +263,7 @@ export function getContainerState(outDb: Database.Database): ContainerState | nu
       .get() as ContainerState | undefined;
     return row ?? null;
   } catch {
-    // Table not present on older session DBs — treat as "no tool in flight".
+    // Table unreadable — treat as "no tool in flight".
     return null;
   }
 }
@@ -316,52 +316,9 @@ export function markDeliveryFailed(db: Database.Database, messageOutId: string):
   ).run(messageOutId);
 }
 
-/** Ensure the delivered table has columns added after initial schema. */
-export function migrateDeliveredTable(db: Database.Database): void {
-  const cols = new Set(
-    (db.prepare("PRAGMA table_info('delivered')").all() as Array<{ name: string }>).map((c) => c.name),
-  );
-  if (!cols.has('platform_message_id')) {
-    db.prepare('ALTER TABLE delivered ADD COLUMN platform_message_id TEXT').run();
-  }
-  if (!cols.has('status')) {
-    db.prepare("ALTER TABLE delivered ADD COLUMN status TEXT NOT NULL DEFAULT 'delivered'").run();
-  }
-}
-
-// Adds columns added to messages_in after the initial v2 schema to
-// pre-existing session DBs. No-op on fresh installs where the columns are
-// in the baseline schema. Backfills existing rows so invariants hold.
-export function migrateMessagesInTable(db: Database.Database): void {
-  const cols = new Set(
-    (db.prepare("PRAGMA table_info('messages_in')").all() as Array<{ name: string }>).map((c) => c.name),
-  );
-  if (!cols.has('series_id')) {
-    db.prepare('ALTER TABLE messages_in ADD COLUMN series_id TEXT').run();
-    db.prepare('UPDATE messages_in SET series_id = id WHERE series_id IS NULL').run();
-    db.prepare('CREATE INDEX IF NOT EXISTS idx_messages_in_series ON messages_in(series_id)').run();
-  }
-  if (!cols.has('trigger')) {
-    // All pre-existing rows got written with the old "every inbound wakes
-    // the agent" semantics, so backfill 1 and default 1 for new inserts.
-    db.prepare('ALTER TABLE messages_in ADD COLUMN trigger INTEGER NOT NULL DEFAULT 1').run();
-  }
-  if (!cols.has('source_session_id')) {
-    // For agent-to-agent return-path routing. NULL on existing rows is fine —
-    // their replies fall back to the legacy "newest active session" lookup.
-    db.prepare('ALTER TABLE messages_in ADD COLUMN source_session_id TEXT').run();
-  }
-  if (!cols.has('on_wake')) {
-    // 1 = only deliver on the container's first poll (fresh start).
-    // All existing rows are normal messages, so default 0.
-    db.prepare('ALTER TABLE messages_in ADD COLUMN on_wake INTEGER NOT NULL DEFAULT 0').run();
-  }
-}
-
 /**
  * Look up an inbound row's source_session_id by its message id. Returns null
- * if the row doesn't exist or the column is NULL (channel inbound or
- * pre-migration a2a inbound). Used by a2a routing to route replies back to
+ * if the row doesn't exist or the column is NULL (channel inbound). Used by a2a routing to route replies back to
  * the originating session.
  */
 export function getInboundSourceSessionId(db: Database.Database, messageId: string): string | null {
@@ -379,7 +336,7 @@ export function getInboundSourceSessionId(db: Database.Database, messageId: stri
  *
  * Heuristic: "the last time this peer talked to me, which session was it?"
  * Returns null when no prior a2a inbound from that peer carries a
- * non-null source_session_id (typical for pre-migration installs).
+ * non-null source_session_id.
  */
 export function getMostRecentPeerSourceSessionId(db: Database.Database, peerAgentGroupId: string): string | null {
   const row = db

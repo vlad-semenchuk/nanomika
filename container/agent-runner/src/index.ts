@@ -1,5 +1,5 @@
 /**
- * NanoMika Agent Runner v2
+ * NanoMika Agent Runner
  *
  * Runs inside a container. All IO goes through the session DB.
  * No stdin, no stdout markers, no IPC files.
@@ -41,7 +41,7 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const providerName = config.provider.toLowerCase() as ProviderName;
 
-  log(`Starting v2 agent-runner (provider: ${providerName})`);
+  log(`Starting agent-runner (provider: ${providerName})`);
 
   // Runtime-generated system-prompt addendum: agent identity (name) plus
   // the live destinations map. Everything else (capabilities, per-module

@@ -64,7 +64,7 @@ function resolveRouting(
       };
     }
     // No session routing (e.g., agent-shared or internal-only agent) —
-    // fall back to the legacy single-destination shortcut.
+    // fall back to the single-destination shortcut.
     const all = getAllDestinations();
     if (all.length === 0) return { error: 'No destinations configured.' };
     if (all.length > 1) {

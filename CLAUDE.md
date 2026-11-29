@@ -28,7 +28,7 @@ Privilege is user-level (owner/admin), not agent-group-level. See [docs/isolatio
 
 ## Two-DB Session Split
 
-Each session has **two** SQLite files under `data/v2-sessions/<agent_group_id>/<session_id>/`:
+Each session has **two** SQLite files under `data/sessions/<agent_group_id>/<session_id>/`:
 
 - `inbound.db` — host writes, container reads. `messages_in`, `delivered`, `destinations`, `session_routing`.
 - `outbound.db` — container writes, host reads. `messages_out`, `processing_ack`, `session_state`, `container_state`.
@@ -37,40 +37,40 @@ Exactly one writer per file, so there is no lock contention across the mount. He
 
 ## Central DB
 
-`data/v2.db` holds everything that isn't per-session: users, user_roles, agent_groups, messaging_groups, wiring, container_configs, unregistered_senders, schema_version. The migrations in `src/db/migrations/` define the schema; [docs/db-central.md](docs/db-central.md) describes every table.
+`data/nanomika.db` holds everything that isn't per-session: users, user_roles, agent_groups, messaging_groups, wiring, container_configs, unregistered_senders, schema_version. The migrations in `src/db/migrations/` define the schema; [docs/db-central.md](docs/db-central.md) describes every table.
 
 For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the `sqlite3` CLI, which may not be installed. Prefer `ncl` for changes.
 
 ## Key Files
 
-| File | Purpose |
-|------|---------|
-| `src/index.ts` | Entry point: startup checks, DB + migrations, first-start bootstrap, credential proxy, channel adapters, delivery polls, sweep, shutdown |
-| `src/bootstrap.ts` | First start: creates the first agent, the `cli:local` owner and their wiring |
-| `src/router.ts` | Inbound routing: messaging group → agent group → session → `inbound.db` → wake |
-| `src/delivery.ts` | Polls `outbound.db`, delivers via adapter, handles system actions (scheduling, agent creation) |
-| `src/host-sweep.ts` | 60s sweep: `processing_ack` sync, stale detection, due-message wake, recurrence |
-| `src/session-manager.ts` | Resolves sessions; opens `inbound.db` / `outbound.db`; manages heartbeat path |
-| `src/container-runner.ts` | Builds mounts and `docker run` arguments, spawns and kills per-session containers |
-| `src/container-runtime.ts` | Docker checks (runtime running, image present), host gateway, orphan cleanup |
-| `src/credential-proxy.ts` | Host HTTP proxy that adds the real Anthropic credential to container requests |
-| `src/command-gate.ts` | Router-side slash-command gate — checks `user_roles` for admin commands |
-| `src/group-init.ts` | Per-agent-group filesystem scaffold |
-| `src/claude-md-compose.ts` | Composes the `CLAUDE.md` an agent sees from `container/CLAUDE.md` and module fragments |
-| `src/container-config.ts`, `src/db/container-configs.ts` | Per-group container config: DB rows, materialized to `groups/<folder>/container.json` at spawn |
-| `src/container-restart.ts` | Kill + on-wake respawn for agent group containers |
-| `src/channels/` | Channel adapters (`cli.ts`), the registry |
-| `src/cli/` | The `ncl` admin CLI: socket server, dispatcher, resources |
-| `src/db/` | DB layer and migrations |
-| `src/modules/permissions/` | Sender resolution and the membership access gate |
-| `src/modules/agent-to-agent/` | Agent destinations, agent-to-agent routing, `create_agent` |
-| `src/modules/scheduling/` | Scheduled tasks and recurrence |
-| `src/modules/mount-security/` | Validates extra mounts against `~/.config/nanomika/mount-allowlist.json` |
-| `container/agent-runner/src/` | Agent-runner: poll loop, formatter, provider abstraction, MCP tools, destinations |
-| `container/skills/` | Skills mounted into every agent session (`welcome`, `agent-browser`) |
-| `container/CLAUDE.md` | Base instructions shared by every agent |
-| `scripts/chat.ts` | The `pnpm run chat` terminal client |
-| `groups/<folder>/` | Per-agent-group files (`CLAUDE.local.md`, skills, working files). Not committed. |
+| File                                                     | Purpose                                                                                                                                  |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/index.ts`                                           | Entry point: startup checks, DB + migrations, first-start bootstrap, credential proxy, channel adapters, delivery polls, sweep, shutdown |
+| `src/bootstrap.ts`                                       | First start: creates the first agent, the `cli:local` owner and their wiring                                                             |
+| `src/router.ts`                                          | Inbound routing: messaging group → agent group → session → `inbound.db` → wake                                                           |
+| `src/delivery.ts`                                        | Polls `outbound.db`, delivers via adapter, handles system actions (scheduling, agent creation)                                           |
+| `src/host-sweep.ts`                                      | 60s sweep: `processing_ack` sync, stale detection, due-message wake, recurrence                                                          |
+| `src/session-manager.ts`                                 | Resolves sessions; opens `inbound.db` / `outbound.db`; manages heartbeat path                                                            |
+| `src/container-runner.ts`                                | Builds mounts and `docker run` arguments, spawns and kills per-session containers                                                        |
+| `src/container-runtime.ts`                               | Docker checks (runtime running, image present), host gateway, orphan cleanup                                                             |
+| `src/credential-proxy.ts`                                | Host HTTP proxy that adds the real Anthropic credential to container requests                                                            |
+| `src/command-gate.ts`                                    | Router-side slash-command gate — checks `user_roles` for admin commands                                                                  |
+| `src/group-init.ts`                                      | Per-agent-group filesystem scaffold                                                                                                      |
+| `src/claude-md-compose.ts`                               | Composes the `CLAUDE.md` an agent sees from `container/CLAUDE.md` and module fragments                                                   |
+| `src/container-config.ts`, `src/db/container-configs.ts` | Per-group container config: DB rows, materialized to `groups/<folder>/container.json` at spawn                                           |
+| `src/container-restart.ts`                               | Kill + on-wake respawn for agent group containers                                                                                        |
+| `src/channels/`                                          | Channel adapters (`cli.ts`), the registry                                                                                                |
+| `src/cli/`                                               | The `ncl` admin CLI: socket server, dispatcher, resources                                                                                |
+| `src/db/`                                                | DB layer and migrations                                                                                                                  |
+| `src/modules/permissions/`                               | Sender resolution and the membership access gate                                                                                         |
+| `src/modules/agent-to-agent/`                            | Agent destinations, agent-to-agent routing, `create_agent`                                                                               |
+| `src/modules/scheduling/`                                | Scheduled tasks and recurrence                                                                                                           |
+| `src/modules/mount-security/`                            | Validates extra mounts against `~/.config/nanomika/mount-allowlist.json`                                                                 |
+| `container/agent-runner/src/`                            | Agent-runner: poll loop, formatter, provider abstraction, MCP tools, destinations                                                        |
+| `container/skills/`                                      | Skills mounted into every agent session (`welcome`, `agent-browser`)                                                                     |
+| `container/CLAUDE.md`                                    | Base instructions shared by every agent                                                                                                  |
+| `scripts/chat.ts`                                        | The `pnpm run chat` terminal client                                                                                                      |
+| `groups/<folder>/`                                       | Per-agent-group files (`CLAUDE.local.md`, skills, working files). Not committed.                                                         |
 
 ## Channels
 
@@ -90,17 +90,17 @@ ncl <resource> help
 ncl help
 ```
 
-| Resource | Verbs | What it is |
-|----------|-------|------------|
-| groups | list, get, create, update, delete, restart, config get/update, config add-mcp-server/remove-mcp-server, config add-package/remove-package | Agent groups (workspace, personality, container config) |
-| messaging-groups | list, get, create, update, delete | A single chat/channel on one platform |
-| wirings | list, get, create, update, delete | Links a messaging group to an agent group (session mode, engage mode) |
-| users | list, get, create, update | Platform identities (`<channel>:<handle>`) |
-| roles | list, grant, revoke | Owner / admin privileges (global or scoped to an agent group) |
-| members | list, add, remove | Unprivileged access gate for an agent group |
-| destinations | list, add, remove | Where an agent group can send messages |
-| sessions | list, get | Sessions (read-only) |
-| dropped-messages | list | Messages that were not routed, with the reason (read-only) |
+| Resource         | Verbs                                                                                                                                     | What it is                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| groups           | list, get, create, update, delete, restart, config get/update, config add-mcp-server/remove-mcp-server, config add-package/remove-package | Agent groups (workspace, personality, container config)               |
+| messaging-groups | list, get, create, update, delete                                                                                                         | A single chat/channel on one platform                                 |
+| wirings          | list, get, create, update, delete                                                                                                         | Links a messaging group to an agent group (session mode, engage mode) |
+| users            | list, get, create, update                                                                                                                 | Platform identities (`<channel>:<handle>`)                            |
+| roles            | list, grant, revoke                                                                                                                       | Owner / admin privileges (global or scoped to an agent group)         |
+| members          | list, add, remove                                                                                                                         | Unprivileged access gate for an agent group                           |
+| destinations     | list, add, remove                                                                                                                         | Where an agent group can send messages                                |
+| sessions         | list, get                                                                                                                                 | Sessions (read-only)                                                  |
+| dropped-messages | list                                                                                                                                      | Messages that were not routed, with the reason (read-only)            |
 
 Flags are the column names in kebab-case (`--agent-group-id`). Key files: `src/cli/dispatch.ts` (dispatcher), `src/cli/crud.ts` (generic CRUD registration), `src/cli/resources/` (per-resource definitions).
 
@@ -161,13 +161,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before preparing a pull request.
 
 ## Troubleshooting
 
-| What | Where |
-|------|-------|
-| Host logs | The terminal running `pnpm start`. There are no log files. `LOG_LEVEL=debug pnpm start` shows the full routing chain. |
-| Was the message routed? | `pnpm run ncl dropped-messages list`, `pnpm run ncl sessions list` |
-| Session DBs | `data/v2-sessions/<agent-group-id>/<session-id>/` — `inbound.db` (`messages_in`: did the message reach the container?), `outbound.db` (`messages_out`: did the agent produce a response?) |
-| Startup stops with `FATAL` | The message names the fix: no credential in `.env`, Docker not running, image not built, or checkout path too long for a Unix socket |
-| Host waits before starting | Crash-loop backoff (`src/circuit-breaker.ts`). A clean stop resets it. |
+| What                       | Where                                                                                                                                                                                  |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Host logs                  | The terminal running `pnpm start`. There are no log files. `LOG_LEVEL=debug pnpm start` shows the full routing chain.                                                                  |
+| Was the message routed?    | `pnpm run ncl dropped-messages list`, `pnpm run ncl sessions list`                                                                                                                     |
+| Session DBs                | `data/sessions/<agent-group-id>/<session-id>/` — `inbound.db` (`messages_in`: did the message reach the container?), `outbound.db` (`messages_out`: did the agent produce a response?) |
+| Startup stops with `FATAL` | The message names the fix: no credential in `.env`, Docker not running, image not built, or checkout path too long for a Unix socket                                                   |
+| Host waits before starting | Crash-loop backoff (`src/circuit-breaker.ts`). A clean stop resets it.                                                                                                                 |
 
 Container logs are lost after the container exits (`--rm`). If the agent failed silently inside the container, look at the host log for the container's stderr lines and at the session DBs.
 
@@ -176,26 +176,27 @@ Container logs are lost after the container exits (`--rm`). If the agent failed 
 This project uses pnpm with `minimumReleaseAge: 4320` (3 days) in `pnpm-workspace.yaml`. New package versions must exist on the npm registry for 3 days before pnpm will resolve them.
 
 **Rules — do not bypass without explicit human approval:**
+
 - **`minimumReleaseAgeExclude`**: Never add entries without human sign-off. If a package must bypass the release age gate, the human must approve and the entry must pin the exact version being excluded (e.g. `package@1.2.3`), never a range.
 - **`onlyBuiltDependencies`**: Never add packages to this list without human approval — build scripts execute arbitrary code during install.
 - **`pnpm install --frozen-lockfile`** should be used in CI, automation, and container builds. Never run bare `pnpm install` in those contexts.
 
 ## Docs Index
 
-| Doc | Purpose |
-|-----|---------|
-| [docs/architecture.md](docs/architecture.md) | Full architecture writeup |
-| [docs/architecture-diagram.md](docs/architecture-diagram.md) | Diagram version of the architecture |
-| [docs/writing-a-channel.md](docs/writing-a-channel.md) | Adding a channel, with a complete example |
-| [docs/isolation-model.md](docs/isolation-model.md) | Three-level channel isolation model |
-| [docs/SECURITY.md](docs/SECURITY.md) | Security model |
-| [docs/api-details.md](docs/api-details.md) | Host API + DB schema details |
-| [docs/db.md](docs/db.md) | DB architecture overview: three-DB model, cross-mount rules, readers/writers map |
-| [docs/db-central.md](docs/db-central.md) | Central DB (`data/v2.db`) — every table + migration system |
-| [docs/db-session.md](docs/db-session.md) | Per-session `inbound.db` + `outbound.db` schemas + seq parity |
-| [docs/agent-runner-details.md](docs/agent-runner-details.md) | Agent-runner internals + MCP tool interface |
-| [docs/build-and-runtime.md](docs/build-and-runtime.md) | Runtime split (Node host + Bun container), lockfiles, image build surface, CI, key invariants |
-| [docs/SDK_DEEP_DIVE.md](docs/SDK_DEEP_DIVE.md) | Notes on the Claude Agent SDK internals |
+| Doc                                                          | Purpose                                                                                       |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| [docs/architecture.md](docs/architecture.md)                 | Full architecture writeup                                                                     |
+| [docs/architecture-diagram.md](docs/architecture-diagram.md) | Diagram version of the architecture                                                           |
+| [docs/writing-a-channel.md](docs/writing-a-channel.md)       | Adding a channel, with a complete example                                                     |
+| [docs/isolation-model.md](docs/isolation-model.md)           | Three-level channel isolation model                                                           |
+| [docs/SECURITY.md](docs/SECURITY.md)                         | Security model                                                                                |
+| [docs/api-details.md](docs/api-details.md)                   | Host API + DB schema details                                                                  |
+| [docs/db.md](docs/db.md)                                     | DB architecture overview: three-DB model, cross-mount rules, readers/writers map              |
+| [docs/db-central.md](docs/db-central.md)                     | Central DB (`data/nanomika.db`) — every table + migration system                              |
+| [docs/db-session.md](docs/db-session.md)                     | Per-session `inbound.db` + `outbound.db` schemas + seq parity                                 |
+| [docs/agent-runner-details.md](docs/agent-runner-details.md) | Agent-runner internals + MCP tool interface                                                   |
+| [docs/build-and-runtime.md](docs/build-and-runtime.md)       | Runtime split (Node host + Bun container), lockfiles, image build surface, CI, key invariants |
+| [docs/SDK_DEEP_DIVE.md](docs/SDK_DEEP_DIVE.md)               | Notes on the Claude Agent SDK internals                                                       |
 
 ## Container Build Cache
 

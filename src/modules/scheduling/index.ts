@@ -15,8 +15,8 @@
  *     runs `applyPreTaskScripts` before the provider call so tasks carrying
  *     a pre-agent script can gate their own execution.
  *
- * No DB migration — tasks are `messages_in` rows with `kind='task'`, so the
- * module piggybacks on the core schema.
+ * Tasks are `messages_in` rows with `kind='task'`, so the module uses the
+ * core session schema and has no table of its own.
  */
 import { registerDeliveryAction } from '../../delivery.js';
 import {

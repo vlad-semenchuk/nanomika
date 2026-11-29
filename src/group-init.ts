@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 
-import { DATA_DIR } from './config.js';
+import { SESSIONS_DIR } from './config.js';
 import { resolveGroupFolderPath } from './group-folder.js';
 import { ensureContainerConfig } from './db/container-configs.js';
 import { log } from './log.js';
@@ -37,8 +37,8 @@ const DEFAULT_SETTINGS_JSON =
  * every step is gated on the target not already existing, so re-running on
  * an already-initialized group is a no-op.
  *
- * Called once per group lifetime at creation, or defensively from
- * `buildMounts()` for groups that pre-date this code path.
+ * Called once per group lifetime at creation, and defensively from
+ * `buildMounts()` before each spawn.
  *
  * Source code and skills are shared RO mounts — not copied per-group.
  * Skill symlinks are synced at spawn time by container-runner.ts.
@@ -69,12 +69,12 @@ export function initGroupFilesystem(group: AgentGroup, opts?: { instructions?: s
   }
 
   // Ensure container_configs row exists in the DB. Idempotent — no-op if
-  // the row already exists (e.g. created by backfill or group creation).
+  // the row already exists (e.g. created with the group).
   ensureContainerConfig(group.id);
   initialized.push('container_configs');
 
-  // 2. data/v2-sessions/<id>/.claude-shared/ — Claude state + per-group skills
-  const claudeDir = path.join(DATA_DIR, 'v2-sessions', group.id, '.claude-shared');
+  // 2. data/sessions/<id>/.claude-shared/ — Claude state + per-group skills
+  const claudeDir = path.join(SESSIONS_DIR, group.id, '.claude-shared');
   if (!fs.existsSync(claudeDir)) {
     fs.mkdirSync(claudeDir, { recursive: true });
     initialized.push('.claude-shared');

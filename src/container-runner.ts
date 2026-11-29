@@ -1,7 +1,7 @@
 /**
- * Container Runner v2
+ * Container Runner
  * Spawns agent containers with session folder + agent group folder mounts.
- * The container runs the v2 agent-runner which polls the session DB.
+ * The container runs the agent-runner which polls the session DB.
  */
 import { ChildProcess, execFileSync, spawn } from 'child_process';
 import fs from 'fs';
@@ -13,7 +13,7 @@ import {
   CONTAINER_IMAGE_BASE,
   CONTAINER_INSTALL_LABEL,
   CREDENTIAL_PROXY_PORT,
-  DATA_DIR,
+  SESSIONS_DIR,
   TIMEZONE,
 } from './config.js';
 import { assertValidPackage, materializeContainerJson } from './container-config.js';
@@ -77,7 +77,7 @@ export function isContainerRunning(sessionId: string): boolean {
  * Wake up a container for a session. If already running or mid-spawn, no-op
  * (the in-flight wake promise is reused).
  *
- * The container runs the v2 agent-runner which polls the session DB.
+ * The container runs the agent-runner which polls the session DB.
  *
  * Contract: never throws. Returns `true` on successful spawn, `false` on
  * transient spawn failure (e.g. container runtime unavailable). Callers don't
@@ -135,7 +135,7 @@ async function spawnContainer(session: Session): Promise<void> {
   const { contribution } = resolveProviderContribution(session, agentGroup, containerConfig);
 
   const mounts = buildMounts(agentGroup, session, containerConfig, contribution);
-  const containerName = `nanomika-v2-${agentGroup.folder}-${Date.now()}`;
+  const containerName = `nanomika-${agentGroup.folder}-${Date.now()}`;
   const args = await buildContainerArgs(mounts, containerName, containerConfig, contribution);
 
   log.info('Spawning container', { sessionId: session.id, agentGroup: agentGroup.name, containerName });
@@ -158,7 +158,7 @@ async function spawnContainer(session: Session): Promise<void> {
     }
   });
 
-  // stdout is unused in v2 (all IO is via session DB)
+  // stdout is unused (all IO is via session DB)
   container.stdout?.on('data', () => {});
 
   // No host-side idle timeout. Stale/stuck detection is driven by the host
@@ -245,7 +245,7 @@ function buildMounts(
   initGroupFilesystem(agentGroup);
 
   // Sync skill symlinks based on container.json selection before mounting.
-  const claudeDir = path.join(DATA_DIR, 'v2-sessions', agentGroup.id, '.claude-shared');
+  const claudeDir = path.join(SESSIONS_DIR, agentGroup.id, '.claude-shared');
   syncSkillSymlinks(claudeDir, containerConfig);
 
   // Compose CLAUDE.md fresh every spawn from the shared base, enabled skill

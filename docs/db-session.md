@@ -9,7 +9,7 @@ Schemas live in `src/db/schema.ts` as the `INBOUND_SCHEMA` and `OUTBOUND_SCHEMA`
 ## 1. Session folder layout
 
 ```
-data/v2-sessions/<agent_group_id>/<session_id>/
+data/sessions/<agent_group_id>/<session_id>/
   inbound.db              ← host writes, container reads (opened read-only)
   outbound.db             ← container writes, host reads (read-only open)
   .heartbeat              ← mtime touched by container (not a DB write)
@@ -71,7 +71,7 @@ CREATE TABLE delivered (
 );
 ```
 
-Writer: `markDelivered()` / `markDeliveryFailed()` in `src/db/session-db.ts`. Older session DBs are brought up to schema lazily by `migrateDeliveredTable()` (called from `src/delivery.ts`).
+Writer: `markDelivered()` / `markDeliveryFailed()` in `src/db/session-db.ts`.
 
 ### 2.3 `destinations`
 
@@ -109,10 +109,10 @@ Written by `writeSessionRouting()` (`src/session-manager.ts`) on every container
 
 ## 3. Sequence numbering invariant
 
-Every message (in or out) gets a monotonic integer `seq`, unique *within the session* across both tables.
+Every message (in or out) gets a monotonic integer `seq`, unique _within the session_ across both tables.
 
 - **Host writes even seq** (2, 4, 6, …) to `messages_in` — `nextEvenSeq()` at `src/db/session-db.ts:89`.
-- **Container writes odd seq** (1, 3, 5, …) to `messages_out` — logic at `container/agent-runner/src/db/messages-out.ts:54` (`max % 2 === 0 ? max + 1 : max + 2`), reading `MAX(seq)` across *both* tables to preserve global ordering.
+- **Container writes odd seq** (1, 3, 5, …) to `messages_out` — logic at `container/agent-runner/src/db/messages-out.ts:54` (`max % 2 === 0 ? max + 1 : max + 2`), reading `MAX(seq)` across _both_ tables to preserve global ordering.
 
 Why disjoint? `seq` is the agent-facing message ID. When the agent calls `edit_message(seq=5)` or `add_reaction(seq=6)`, `getMessageIdBySeq()` (`container/agent-runner/src/db/messages-out.ts`) uses the parity to route the lookup: odd → `messages_out`, even → `messages_in`. The parity alone disambiguates without a join. Collisions would break editing.
 
@@ -197,6 +197,6 @@ Writer: `setContainerToolInFlight()` / `clearContainerToolInFlight()` in `contai
 
 ## 5. Schema evolution
 
-Unlike the central DB, session DBs do **not** go through numbered migrations. Both `INBOUND_SCHEMA` and `OUTBOUND_SCHEMA` use `CREATE TABLE IF NOT EXISTS`, so a fresh session always gets the current shape. For session folders created under older builds, column-level gaps are patched lazily on open — `migrateDeliveredTable()` in `src/db/session-db.ts` adds `platform_message_id` and `status` to the `delivered` table if missing, and `migrateMessagesInTable()` (called when the host opens `inbound.db` via `src/session-manager.ts`) adds `series_id`, `trigger`, `source_session_id` and `on_wake` to `messages_in`. On the container side, `getOutboundDb()` in `container/agent-runner/src/db/connection.ts` creates `session_state` and `container_state` if missing.
+Unlike the central DB, session DBs do **not** go through numbered migrations. Both `INBOUND_SCHEMA` and `OUTBOUND_SCHEMA` (in `src/db/schema.ts`) use `CREATE TABLE IF NOT EXISTS`, and the host applies them with `ensureSchema()` when it creates a session folder. The container only opens the files and never creates tables.
 
-If you add a column to either schema, add a matching lazy migration for existing session folders, and prefer nullable columns or defaulted values so no data backfill is required.
+A new column is added to the schema constant. Prefer nullable columns or defaulted values.

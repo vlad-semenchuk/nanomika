@@ -1,5 +1,5 @@
 /**
- * Tests for the v2 channel adapter registry and integration with host.
+ * Tests for the channel adapter registry and integration with host.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
@@ -18,7 +18,11 @@ vi.mock('../../container-runner.js', () => ({
 // Override DATA_DIR for tests
 vi.mock('../../config.js', async () => {
   const actual = await vi.importActual('../../config.js');
-  return { ...actual, DATA_DIR: '/tmp/nanomika-test-channels' };
+  return {
+    ...actual,
+    DATA_DIR: '/tmp/nanomika-test-channels',
+    SESSIONS_DIR: '/tmp/nanomika-test-channels' + '/sessions',
+  };
 });
 
 const TEST_DIR = '/tmp/nanomika-test-channels';

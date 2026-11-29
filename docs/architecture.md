@@ -6,12 +6,14 @@ Each agent session has a mounted session folder holding two SQLite DBs. The DBs 
 
 ## Two-Level DB
 
-**Central DB (host process, `data/v2.db`):**
+**Central DB (host process, `data/nanomika.db`):**
+
 - Agent groups, messaging groups, wiring, sessions, users and roles
 - Maps platform IDs → messaging groups → agent groups → sessions
 - Channel adapters don't touch this directly — the host does the lookup
 
-**Per-session DBs (mounted into container, `data/v2-sessions/<agent_group_id>/<session_id>/`):**
+**Per-session DBs (mounted into container, `data/sessions/<agent_group_id>/<session_id>/`):**
+
 - `inbound.db` — `messages_in` (written by host, read by agent-runner), plus `delivered`, `destinations`, `session_routing`
 - `outbound.db` — `messages_out` (written by agent-runner, read by host), plus `processing_ack`, `session_state`, `container_state`
 - Everything is a message: chat, tasks, system actions, agent-to-agent — all use `messages_in` / `messages_out`
@@ -45,6 +47,7 @@ Platform event
 ## Channel Adapters
 
 Channel adapters are responsible for:
+
 1. Receiving platform events (webhooks, polling, websockets, a local socket — platform-specific)
 2. **Filtering**: deciding which platform messages to forward to the host. The adapter also reports whether the bot was mentioned (`isMention`) and whether the conversation is a group (`isGroup`); the router uses these flags.
 3. Extracting and standardizing two IDs:
@@ -57,6 +60,7 @@ The channel adapter does NOT know about agent group IDs or session IDs. It retur
 The interface is `ChannelAdapter` in `src/channels/adapter.ts`. Adapters self-register with `registerChannelAdapter()` (`src/channels/channel-registry.ts`) when imported from the barrel `src/channels/index.ts`. Only the local CLI channel (`src/channels/cli.ts`) is imported by default; to add another channel, see [writing-a-channel.md](writing-a-channel.md).
 
 The two-level ID scheme (channel ID + thread ID) gives flexibility. An adapter declares `supportsThreads`:
+
 - `supportsThreads: false` — the router strips thread IDs; the channel itself is the conversation.
 - `supportsThreads: true` — in group chats each thread gets its own session (unless the wiring is `agent-shared`); DMs collapse to one session.
 
@@ -65,6 +69,7 @@ The two-level ID scheme (channel ID + thread ID) gives flexibility. An adapter d
 Adapters receive callbacks from the host at setup time (`ChannelSetup`: `onInbound`, `onInboundEvent`, `onMetadata`), not DB config.
 
 **What lives in code (per channel type, doesn't change at runtime):**
+
 - Platform-specific connection and message handling
 - Credentials, read from `.env` by the adapter module itself
 - Whether the platform uses threads (`supportsThreads`)
@@ -72,6 +77,7 @@ Adapters receive callbacks from the host at setup time (`ChannelSetup`: `onInbou
 These are decisions made when writing the channel adapter. Change them = change the code.
 
 **What lives in the DB (per messaging group / wiring, varies group to group):**
+
 - Which agent groups handle it (`messaging_group_agents`)
 - Engage rules: `engage_mode` (`pattern` | `mention` | `mention-sticky`) and `engage_pattern`
 - Sender rules: `unknown_sender_policy` on the messaging group, `sender_scope` on the wiring
@@ -89,6 +95,7 @@ When a message arrives for a conversation with no `messaging_groups` row, the ro
 - A mention in a messaging group with no wiring is recorded as a dropped message with reason `no_agent_wired`. Nothing asks for approval: the owner wires the chat by hand with `ncl wirings create`. Plain chatter in unwired chats is silent.
 
 **Session creation for wired groups:**
+
 - `shared` mode: host finds the existing session for (agent group, messaging group) or creates one if it's the first message
 - `per-thread` mode: host looks up by thread ID. If no session exists for this thread, it creates one with the same agent group
 - `agent-shared` mode: one session per agent group across all messaging groups wired this way
@@ -102,6 +109,7 @@ Channels implement the `ChannelAdapter` interface directly, as the local CLI cha
 ## Container Lifecycle
 
 The host is an orchestrator:
+
 1. **Spawn** — when `wakeContainer` is called and no container exists for the session (concurrent wakes for the same session share one spawn)
 2. **Stuck / idle kill** — the host sweep kills a running container whose heartbeat file is older than 30 minutes, or that claimed a message and showed no sign of life within the tolerance window (see [Host Polling](#host-polling))
 3. **Exit** — when the container process exits, the host marks the session's container stopped
@@ -113,6 +121,7 @@ When a container spins up, the agent-runner immediately starts polling its inbou
 ### Inbound
 
 Media is not downloaded by the host. Instead:
+
 - A channel adapter either passes attachment URLs through, or includes the file bytes as base64 `data` on the attachment
 - When an attachment carries `data`, the host writes it to the session folder at `inbox/{messageId}/{filename}` and replaces `data` with a `localPath` before writing the `messages_in` row (`src/session-manager.ts`, with path-safety checks)
 - The agent-runner lists attachments in the prompt text: saved files as `/workspace/inbox/{messageId}/{filename}`, others by URL. The agent uses tools (Read, Bash) to access them.
@@ -204,6 +213,7 @@ One-shot and recurring tasks use the same tables — no separate scheduler.
 **Recurring:** Same, plus a `recurrence` cron expression (evaluated in the configured timezone). Each host sweep, for every `completed` row that still has a `recurrence`, the scheduling module (`src/modules/scheduling/recurrence.ts`) inserts a new pending row with `process_after` set to the next cron occurrence after the current time, copies `series_id` forward, and clears `recurrence` on the original.
 
 **Host sweep** (every 60s across all active sessions, `src/host-sweep.ts`):
+
 - Sync `processing_ack` (outbound.db) → `messages_in.status` (inbound.db)
 - Due `messages_in` rows (`status = 'pending'`, `trigger = 1`, `process_after` NULL or past) and no running container → wake
 - Running container: kill if past the heartbeat ceiling or a claim is stuck, then reset its claimed messages with backoff
@@ -217,6 +227,7 @@ One-shot and recurring tasks use the same tables — no separate scheduler.
 ### messages_in content by kind
 
 **`chat`** — simple NanoMika format. Any channel can produce this.
+
 ```json
 {
   "sender": "John",
@@ -227,11 +238,13 @@ One-shot and recurring tasks use the same tables — no separate scheduler.
 ```
 
 **`task`** — scheduled task firing.
+
 ```json
 { "prompt": "Review open PRs", "script": "./review.sh" }
 ```
 
 **`webhook`** — raw webhook payload. The formatter supports this kind; no producer in the tree writes it.
+
 ```json
 { "source": "github", "event": "pull_request", "payload": { ... } }
 ```
@@ -243,13 +256,21 @@ One-shot and recurring tasks use the same tables — no separate scheduler.
 Output `kind` determines how the host handles the row.
 
 **`chat`** — simple NanoMika format. Delivered through the channel adapter's `deliver()`.
+
 ```json
 { "text": "LGTM, merging now" }
 ```
 
 **`system`** — host action request. Host reads it, dispatches to the handler registered for `action` with `registerDeliveryAction()`, validates permissions, and executes. Registered actions: `schedule_task`, `cancel_task`, `pause_task`, `resume_task`, `update_task` (scheduling module), `create_agent` (agent-to-agent module).
+
 ```json
-{ "action": "schedule_task", "taskId": "msg-123", "prompt": "Review open PRs", "processAfter": "2026-01-15T21:00:00.000Z", "recurrence": null }
+{
+  "action": "schedule_task",
+  "taskId": "msg-123",
+  "prompt": "Review open PRs",
+  "processAfter": "2026-01-15T21:00:00.000Z",
+  "recurrence": null
+}
 ```
 
 ### Reactions and Edits
@@ -305,6 +326,7 @@ The receiving agent gets a normal chat message, attributed to the sending agent'
 **Named destinations (built in):** An agent can send to channels other than the origin. The host writes the agent group's destinations (from `agent_destinations`) into the session's `inbound.db` `destinations` table on every wake; the agent-runner lists them in the prompt and resolves names to routing fields; the host validates as usual. Wiring a messaging group to an agent group adds the destination row automatically.
 
 ## Core Properties
+
 - Container isolation via filesystem mounts
 - Credential proxy on the host (`src/credential-proxy.ts`) — containers never see the real API key
 - Per-agent-group workspace (folder, CLAUDE.md, skills)
@@ -322,7 +344,7 @@ The receiving agent gets a normal chat message, attributed to the sending agent'
 
 ## Design Decisions
 
-**Session folder location:** Not in the agent group folder. Separate directory: `data/v2-sessions/{agent_group_id}/{session_id}/`. Each session folder contains `inbound.db`, `outbound.db`, `outbox/`, `inbox/` and the `.heartbeat` file. The Claude SDK's state lives per agent group in `data/v2-sessions/{agent_group_id}/.claude-shared/` (mounted at `/home/node/.claude`); the SDK session ID to resume is stored in the session's `outbound.db` (`session_state`).
+**Session folder location:** Not in the agent group folder. Separate directory: `data/sessions/{agent_group_id}/{session_id}/`. Each session folder contains `inbound.db`, `outbound.db`, `outbox/`, `inbox/` and the `.heartbeat` file. The Claude SDK's state lives per agent group in `data/sessions/{agent_group_id}/.claude-shared/` (mounted at `/home/node/.claude`); the SDK session ID to resume is stored in the session's `outbound.db` (`session_state`).
 
 **Container mount structure** (`buildMounts()` in `src/container-runner.ts`):
 
@@ -410,6 +432,7 @@ Delivery failures are retried separately: the host tries each messages_out row u
 ### Host Polling
 
 Two tiers:
+
 - **Running containers (~1s)**: Poll session outbound DBs for new messages_out rows to deliver
 - **All active sessions (~60s)**: Deliver anything left over, sync processing claims, wake for due `process_after` timestamps, enforce stuck rules, handle recurrence
 
@@ -432,6 +455,7 @@ NanoMika is customized by changing its code. The code is structured so that:
 5. **Registration patterns over switch statements.** Channels (`registerChannelAdapter`), MCP tools (`registerTools`), providers (`registerProvider`), host modules, and delivery actions (`registerDeliveryAction`) use registration patterns. Adding one means adding a file and a registration call — not editing a central switch statement.
 
 **Practical example:** Adding a new channel requires:
+
 - One new file (the channel adapter)
 - One line in the barrel file (`src/channels/index.ts`) to import the self-registering module
 - Zero changes to routing, formatting, delivery, or container code
@@ -471,9 +495,7 @@ src/db/
   schema.ts                  ← per-session schemas (inbound.db, outbound.db)
   migrations/
     index.ts                 ← runner: checks schema_version, applies pending
-    001-initial.ts           ← initial schema
-    ...                      ← numbered core migrations + module-*.ts module migrations
-    016-drop-chat-sdk-state.ts ← drops the old chat_sdk_* tables
+    001-initial.ts           ← initial schema (append 002-… for later changes)
   agent-groups.ts            ← CRUD for agent_groups
   messaging-groups.ts        ← CRUD for messaging_groups + messaging_group_agents
   sessions.ts                ← CRUD for sessions
@@ -486,10 +508,11 @@ src/db/
 Module-owned tables have their CRUD inside the module (e.g. `src/modules/permissions/db/`, `src/modules/agent-to-agent/db/`).
 
 **Principles:**
+
 - **Split by entity, not by layer.** Each entity file has its own CRUD functions. A change that adds a column to messaging_groups edits `messaging-groups.ts` — doesn't touch sessions or agent groups.
 - **Migrations define the central schema.** They are append-only files; [db-central.md](db-central.md) describes the resulting tables. The per-session schemas are plain constants in `schema.ts`.
 - **Migration runner.** A `schema_version` table records applied migrations. On startup, the runner applies pending migrations in order. Each migration is a function: `(db: Database) => void`.
-- **Modules add migrations.** A module that needs a new table adds its own migration file (`module-<name>-<what>.ts`) to the list.
+- **Modules add migrations.** A module that needs a new table adds its own migration file to the same list.
 
 **Agent-runner session DB** uses the same pattern but lighter — no migrations needed since session DBs are created fresh by the host:
 
@@ -589,7 +612,7 @@ CREATE TABLE messaging_group_agents (
 -- Callers always set them; `ncl wirings create` defaults to mention / all / drop.
 
 -- Sessions: one folder = one session = one container when running
--- Folder path is derived: data/v2-sessions/{agent_group_id}/{session_id}/
+-- Folder path is derived: data/sessions/{agent_group_id}/{session_id}/
 CREATE TABLE sessions (
   id                 TEXT PRIMARY KEY,
   agent_group_id     TEXT NOT NULL REFERENCES agent_groups(id),
@@ -656,16 +679,16 @@ Mixed batches are combined into one prompt.
 
 MCP tools write directly to the session DBs (`container/agent-runner/src/mcp-tools/`).
 
-| Tool | What it does |
-|------|-------------|
-| `send_message` | Write `messages_out` row, `kind: 'chat'`, to a named destination (default: session routing) |
-| `send_file` | Copy file to `outbox/{msg_id}/`, write `messages_out` with filenames |
-| `edit_message` | Write `messages_out` with `operation: 'edit'` |
-| `add_reaction` | Write `messages_out` with `operation: 'reaction'` |
-| `schedule_task` | Write `messages_out`, `kind: 'system'`, `action: 'schedule_task'`; host inserts the task into `messages_in` |
-| `list_tasks` | Query `messages_in` for live task series |
-| `update_task` / `pause_task` / `resume_task` / `cancel_task` | Write `system` actions; host updates the task rows |
-| `create_agent` | Write `messages_out`, `kind: 'system'`, `action: 'create_agent'`; host creates the agent group and wires destinations both ways |
+| Tool                                                         | What it does                                                                                                                    |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `send_message`                                               | Write `messages_out` row, `kind: 'chat'`, to a named destination (default: session routing)                                     |
+| `send_file`                                                  | Copy file to `outbox/{msg_id}/`, write `messages_out` with filenames                                                            |
+| `edit_message`                                               | Write `messages_out` with `operation: 'edit'`                                                                                   |
+| `add_reaction`                                               | Write `messages_out` with `operation: 'reaction'`                                                                               |
+| `schedule_task`                                              | Write `messages_out`, `kind: 'system'`, `action: 'schedule_task'`; host inserts the task into `messages_in`                     |
+| `list_tasks`                                                 | Query `messages_in` for live task series                                                                                        |
+| `update_task` / `pause_task` / `resume_task` / `cancel_task` | Write `system` actions; host updates the task rows                                                                              |
+| `create_agent`                                               | Write `messages_out`, `kind: 'system'`, `action: 'create_agent'`; host creates the agent group and wires destinations both ways |
 
 See [agent-runner-details.md](agent-runner-details.md) for full MCP tool parameter definitions.
 
@@ -674,16 +697,19 @@ See [agent-runner-details.md](agent-runner-details.md) for full MCP tool paramet
 Messages starting with `/` are classified on the host by `src/command-gate.ts` before they reach the container:
 
 **Filtered commands (dropped entirely):**
+
 - `/help`, `/login`, `/logout`, `/doctor`, `/config`, `/remote-control`
 - Silently dropped — no error, no forwarding
 
 **Admin-only commands (require admin sender):**
+
 - `/clear` — clear session context
 - `/compact` — force context compaction
 - `/context`, `/cost`, `/files`
 - If sent by a non-admin user, the command is rejected with a "Permission denied" message written straight to messages_out. Not forwarded to the agent.
 
 **Other slash commands (pass-through to agent):**
+
 - Passed to the container. The Claude provider handles slash commands natively, so they are sent raw, no XML wrapping
 
 Admin verification happens host-side before the message ever reaches the container: `src/command-gate.ts` queries `user_roles` (owner / global admin / scoped-admin-of-this-agent-group). The container has no notion of admin identity — no env var, no DB query, no per-message check. Inside the container, `/clear` is handled by the agent-runner itself (it resets the stored SDK session); other commands go to the SDK.
