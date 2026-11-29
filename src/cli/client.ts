@@ -8,12 +8,12 @@
  *   ncl <resource> <verb> [target] [--key value ...] [--json]
  *
  * Examples:
- *   ncl groups list
- *   ncl groups get abc123
- *   ncl groups create --name foo --folder bar
- *   ncl groups update abc123 --name baz
+ *   ncl agents list
+ *   ncl agents get abc123
+ *   ncl agents create --name foo --folder bar
+ *   ncl agents update abc123 --name baz
  *   ncl help
- *   ncl groups help
+ *   ncl agents help
  */
 import { randomUUID } from 'crypto';
 
@@ -88,8 +88,8 @@ function parseArgv(argv: string[]): {
 
   // Join all positionals with dashes to form the command name.
   // If the full name isn't a command, the dispatcher will try trimming
-  // the last segment and using it as the target ID (e.g. `groups get abc`
-  // → command "groups-get", id "abc").
+  // the last segment and using it as the target ID (e.g. `agents get abc`
+  // → command "agents-get", id "abc").
   const command = positional.join('-');
 
   return { command, args, json };

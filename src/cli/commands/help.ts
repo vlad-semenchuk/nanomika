@@ -2,7 +2,7 @@
  * Built-in help command. Introspects the resource and command registries.
  *
  *   ncl help               — list all resources and commands
- *   ncl groups help         — show group resource details (verbs, columns, enums)
+ *   ncl agents help         — show agent resource details (verbs, columns, enums)
  */
 import { getResources } from '../crud.js';
 import { listCommands, register } from '../registry.js';

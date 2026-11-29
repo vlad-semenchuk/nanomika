@@ -12,7 +12,7 @@ beforeEach(() => {
   // Seed a destination so output parsing can resolve "discord-test" → routing
   getInboundDb()
     .prepare(
-      `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_group_id)
+      `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_id)
        VALUES ('discord-test', 'Discord Test', 'channel', 'discord', 'chan-1', NULL)`,
     )
     .run();
@@ -44,7 +44,11 @@ function insertMessage(
 
 describe('poll loop integration', () => {
   it('should pick up a message, process it, and write a response', async () => {
-    insertMessage('m1', { sender: 'Alice', text: 'What is the meaning of life?' }, { platformId: 'chan-1', channelType: 'discord', threadId: 'thread-1' });
+    insertMessage(
+      'm1',
+      { sender: 'Alice', text: 'What is the meaning of life?' },
+      { platformId: 'chan-1', channelType: 'discord', threadId: 'thread-1' },
+    );
 
     const provider = new MockProvider({}, () => '<message to="discord-test">42</message>');
 
@@ -90,18 +94,27 @@ describe('poll loop integration', () => {
     // Seed a second destination
     getInboundDb()
       .prepare(
-        `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_group_id)
+        `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_id)
          VALUES ('slack-test', 'Slack Test', 'channel', 'slack', 'chan-2', NULL)`,
       )
       .run();
 
     // Insert messages from each destination with distinct thread IDs
-    insertMessage('m-discord', { sender: 'Alice', text: 'from discord' }, { platformId: 'chan-1', channelType: 'discord', threadId: 'discord-thread-1' });
-    insertMessage('m-slack', { sender: 'Bob', text: 'from slack' }, { platformId: 'chan-2', channelType: 'slack', threadId: 'slack-thread-99' });
+    insertMessage(
+      'm-discord',
+      { sender: 'Alice', text: 'from discord' },
+      { platformId: 'chan-1', channelType: 'discord', threadId: 'discord-thread-1' },
+    );
+    insertMessage(
+      'm-slack',
+      { sender: 'Bob', text: 'from slack' },
+      { platformId: 'chan-2', channelType: 'slack', threadId: 'slack-thread-99' },
+    );
 
     // Agent replies to both destinations
-    const provider = new MockProvider({}, () =>
-      '<message to="discord-test">reply-d</message><message to="slack-test">reply-s</message>',
+    const provider = new MockProvider(
+      {},
+      () => '<message to="discord-test">reply-d</message><message to="slack-test">reply-s</message>',
     );
     const controller = new AbortController();
     const loopPromise = runPollLoopWithTimeout(provider, controller.signal, 2000);
@@ -167,7 +180,7 @@ describe('poll loop integration', () => {
   it('multiple <message> blocks each produce an outbound message', async () => {
     getInboundDb()
       .prepare(
-        `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_group_id)
+        `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_id)
          VALUES ('slack-test', 'Slack Test', 'channel', 'slack', 'chan-2', NULL)`,
       )
       .run();
@@ -200,13 +213,17 @@ describe('poll loop integration', () => {
     // Seed a second destination that has NO inbound messages
     getInboundDb()
       .prepare(
-        `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_group_id)
+        `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_id)
          VALUES ('slack-new', 'Slack New', 'channel', 'slack', 'chan-new', NULL)`,
       )
       .run();
 
     // Only insert a message from discord — slack-new has never sent anything
-    insertMessage('m1', { sender: 'Alice', text: 'tell slack' }, { platformId: 'chan-1', channelType: 'discord', threadId: 'discord-thread' });
+    insertMessage(
+      'm1',
+      { sender: 'Alice', text: 'tell slack' },
+      { platformId: 'chan-1', channelType: 'discord', threadId: 'discord-thread' },
+    );
 
     const provider = new MockProvider({}, () => '<message to="slack-new">hello slack</message>');
     const controller = new AbortController();
@@ -225,8 +242,16 @@ describe('poll loop integration', () => {
 
   it('resolves most recent thread_id when destination has multiple inbound messages', async () => {
     // Two messages from same destination, different threads
-    insertMessage('m-old', { sender: 'Alice', text: 'old' }, { platformId: 'chan-1', channelType: 'discord', threadId: 'thread-old' });
-    insertMessage('m-new', { sender: 'Alice', text: 'new' }, { platformId: 'chan-1', channelType: 'discord', threadId: 'thread-new' });
+    insertMessage(
+      'm-old',
+      { sender: 'Alice', text: 'old' },
+      { platformId: 'chan-1', channelType: 'discord', threadId: 'thread-old' },
+    );
+    insertMessage(
+      'm-new',
+      { sender: 'Alice', text: 'new' },
+      { platformId: 'chan-1', channelType: 'discord', threadId: 'thread-new' },
+    );
 
     const provider = new MockProvider({}, () => '<message to="discord-test">reply</message>');
     const controller = new AbortController();
@@ -266,7 +291,8 @@ describe('poll loop integration', () => {
 
     const provider = new MockProvider(
       {},
-      () => '<internal>thinking about this...</internal><message to="discord-test">answer</message><internal>done thinking</internal>',
+      () =>
+        '<internal>thinking about this...</internal><message to="discord-test">answer</message><internal>done thinking</internal>',
     );
     const controller = new AbortController();
     const loopPromise = runPollLoopWithTimeout(provider, controller.signal, 2000);
@@ -305,7 +331,6 @@ describe('poll loop integration', () => {
 
     await loopPromise.catch(() => {});
   });
-
 });
 
 // Helper: run poll loop until aborted or timeout
@@ -345,7 +370,11 @@ describe('poll loop — follow-ups during an active query', () => {
     const loopPromise = runPollLoopWithTimeout(provider, controller.signal, 6000);
 
     await waitFor(() => getUndeliveredMessages().length === 1, 2000);
-    insertMessage('m2', { sender: 'Bob', text: 'just context' }, { platformId: 'chan-1', channelType: 'discord', trigger: 0 });
+    insertMessage(
+      'm2',
+      { sender: 'Bob', text: 'just context' },
+      { platformId: 'chan-1', channelType: 'discord', trigger: 0 },
+    );
     await sleep(1500);
     expect(getUndeliveredMessages()).toHaveLength(1);
     expect(getPendingMessages().map((m) => m.id)).toEqual(['m2']);

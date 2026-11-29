@@ -16,8 +16,8 @@ NanoMika uses **three kinds of SQLite database**, all on the host filesystem:
 | DB                   | Location                                                  | Writer    | Readers                            | Purpose                                                  |
 | -------------------- | --------------------------------------------------------- | --------- | ---------------------------------- | -------------------------------------------------------- |
 | **Central**          | `data/nanomika.db`                                        | host      | host                               | Identity, permissions, routing, wiring — the admin plane |
-| **Session inbound**  | `data/sessions/<agent_group_id>/<session_id>/inbound.db`  | host      | host (sync), container (read-only) | Host → container messages + routing projections          |
-| **Session outbound** | `data/sessions/<agent_group_id>/<session_id>/outbound.db` | container | host (poll), container             | Container → host messages + processing status            |
+| **Session inbound**  | `data/sessions/<agent_id>/<session_id>/inbound.db`  | host      | host (sync), container (read-only) | Host → container messages + routing projections          |
+| **Session outbound** | `data/sessions/<agent_id>/<session_id>/outbound.db` | container | host (poll), container             | Container → host messages + processing status            |
 
 **Single-writer rule.** Every SQLite file has exactly one writer. Host writes the central DB and every `inbound.db`; container writes only its own `outbound.db`. This eliminates write contention across the host–container mount boundary — SQLite locking across that boundary is unreliable.
 
@@ -33,8 +33,8 @@ NanoMika uses **three kinds of SQLite database**, all on the host filesystem:
 data/
   nanomika.db                                 ← CENTRAL (host ↔ host)
   sessions/
-    <agent_group_id>/
-      .claude-shared/                     ← shared Claude state for the agent group
+    <agent_id>/
+      .claude-shared/                     ← shared Claude state for the agent
       <session_id>/
         inbound.db                        ← host writes, container reads
         outbound.db                       ← container writes, host reads
@@ -43,7 +43,7 @@ data/
         outbox/<message_id>/              ← attachments the agent produced
 ```
 
-Path helpers: `sessionDir()`, `inboundDbPath()`, `outboundDbPath()`, `heartbeatPath()` — all in `src/session-manager.ts`. The per-group `.claude-shared/` directory is created by `initGroupFilesystem()` in `src/group-init.ts`.
+Path helpers: `sessionDir()`, `inboundDbPath()`, `outboundDbPath()`, `heartbeatPath()` — all in `src/session-manager.ts`. The per-agent `.claude-shared/` directory is created by `initAgentFilesystem()` in `src/agent-init.ts`.
 
 ---
 
@@ -55,7 +55,7 @@ Path helpers: `sessionDir()`, `inboundDbPath()`, `outboundDbPath()`, `heartbeatP
 | Channel wiring, routing rules  | central                                   | Admin plane                                                            |
 | Destination ACL                | central (+ projection per session)        | Source of truth centrally; fast local lookup per session               |
 | Session registry (ids, status) | central                                   | Host orchestrates lifecycle                                            |
-| Container runtime config       | central (`container_configs`)             | Admin plane; materialized to `groups/<folder>/container.json` at spawn |
+| Container runtime config       | central (`container_configs`)             | Admin plane; materialized to `agents/<folder>/container.json` at spawn |
 | Dropped-message audit          | central                                   | Global ops view                                                        |
 | Inbound messages, retry state  | session `inbound.db`                      | Per-session workload; host is sole writer                              |
 | Outbound messages, agent state | session `outbound.db`                     | Container is sole writer; host polls                                   |
@@ -96,16 +96,16 @@ These rules are enforced by convention in `src/session-manager.ts`, `src/db/sess
 
 | Table                    | DB       | Writer(s)                                                                                                                 | Reader(s)                                                  |
 | ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `agent_groups`           | central  | `src/db/agent-groups.ts` (`src/bootstrap.ts`, `create_agent`), `ncl groups`                                               | session resolver, delivery, router                         |
+| `agents`           | central  | `src/db/agents.ts` (`src/bootstrap.ts`, `create_agent`), `ncl agents`                                               | session resolver, delivery, router                         |
 | `messaging_groups`       | central  | `src/db/messaging-groups.ts` (`src/bootstrap.ts`, router auto-create), `ncl messaging-groups`                             | router, delivery, session resolver                         |
 | `messaging_group_agents` | central  | `src/db/messaging-groups.ts` (`src/bootstrap.ts`, `src/modules/permissions/`), `ncl wirings`                              | router                                                     |
 | `users`                  | central  | `src/modules/permissions/db/users.ts` (`src/bootstrap.ts`, sender resolution), `ncl users`                                | permission checks                                          |
 | `user_roles`             | central  | `src/modules/permissions/db/user-roles.ts` (`src/bootstrap.ts`), `ncl roles`                                              | `src/modules/permissions/access.ts`, `src/command-gate.ts` |
-| `agent_group_members`    | central  | `src/modules/permissions/db/agent-group-members.ts`, `ncl members`                                                        | membership checks                                          |
+| `agent_members`    | central  | `src/modules/permissions/db/agent-members.ts`, `ncl members`                                                        | membership checks                                          |
 | `sessions`               | central  | `src/db/sessions.ts`, `src/session-manager.ts`                                                                            | delivery, sweep, container runner                          |
 | `agent_destinations`     | central  | `src/modules/agent-to-agent/db/agent-destinations.ts` (`createMessagingGroupAgent()`, `create_agent`), `ncl destinations` | `writeDestinations()`, delivery ACL                        |
 | `unregistered_senders`   | central  | `src/db/dropped-messages.ts`                                                                                              | `ncl dropped-messages`                                     |
-| `container_configs`      | central  | `src/db/container-configs.ts` (`src/group-init.ts`, `src/container-runner.ts`), `ncl groups config`                       | `src/container-config.ts`, `src/claude-md-compose.ts`      |
+| `container_configs`      | central  | `src/db/container-configs.ts` (`src/agent-init.ts`, `src/container-runner.ts`), `ncl agents config`                       | `src/container-config.ts`, `src/claude-md-compose.ts`      |
 | `schema_version`         | central  | `src/db/migrations/index.ts`                                                                                              | migration runner                                           |
 | `messages_in`            | inbound  | `src/db/session-db.ts`, `src/modules/scheduling/db.ts`                                                                    | `container/agent-runner/src/db/messages-in.ts`             |
 | `delivered`              | inbound  | `src/db/session-db.ts` (`markDelivered`)                                                                                  | container edit/reaction targeting                          |

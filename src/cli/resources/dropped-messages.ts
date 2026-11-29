@@ -19,7 +19,7 @@ registerResource({
       enum: ['no_agent_wired', 'no_agent_engaged', 'unknown_sender_strict'],
     },
     { name: 'messaging_group_id', type: 'string', description: 'Messaging group ID if resolved.' },
-    { name: 'agent_group_id', type: 'string', description: 'Target agent group ID if resolved.' },
+    { name: 'agent_id', type: 'string', description: 'Target agent ID if resolved.' },
     { name: 'message_count', type: 'number', description: 'Number of dropped messages from this sender on this chat.' },
     { name: 'first_seen', type: 'string', description: 'First drop timestamp.' },
     { name: 'last_seen', type: 'string', description: 'Most recent drop timestamp.' },

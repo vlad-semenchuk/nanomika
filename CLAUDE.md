@@ -4,7 +4,7 @@ A small personal Claude agent. See [README.md](README.md) for setup and use. The
 
 ## Quick Context
 
-The host is a single Node process that orchestrates per-session agent containers. Messages arrive through channel adapters, route through an entity model (users → messaging groups → agent groups → sessions), get written into the session's inbound DB, and wake a container. The agent-runner inside the container polls the DB, calls Claude, and writes back to the outbound DB. The host polls the outbound DB and delivers through the same adapter.
+The host is a single Node process that orchestrates per-session agent containers. Messages arrive through channel adapters, route through an entity model (users → messaging groups → agents → sessions), get written into the session's inbound DB, and wake a container. The agent-runner inside the container polls the DB, calls Claude, and writes back to the outbound DB. The host polls the outbound DB and delivers through the same adapter.
 
 **Everything is a message.** There is no IPC, no file watcher, no stdin piping between host and container. The two session DBs are the only link.
 
@@ -14,21 +14,23 @@ There is no installer and no service manager. The host runs in the foreground wi
 
 ```
 users (id "<channel>:<handle>", kind, display_name)
-user_roles (user_id, role, agent_group_id)       — owner | admin (global or scoped)
-agent_group_members (user_id, agent_group_id)    — unprivileged access gate
+user_roles (user_id, role, agent_id)     — owner | admin (global or scoped)
+agent_members (user_id, agent_id)        — unprivileged access gate
 
-agent_groups (workspace, memory, CLAUDE.md, personality, container config)
+agents (workspace, memory, CLAUDE.md, personality, container config)
     ↕ many-to-many via messaging_group_agents (session_mode, engage_mode, sender_scope)
 messaging_groups (one chat/channel on one platform; unknown_sender_policy)
 
-sessions (agent_group_id + messaging_group_id + thread_id → per-session container)
+sessions (agent_id + messaging_group_id + thread_id → per-session container)
 ```
 
-Privilege is user-level (owner/admin), not agent-group-level. See [docs/isolation-model.md](docs/isolation-model.md) for the three isolation levels (`agent-shared`, `shared`, separate agents).
+A messaging group is one chat, channel or DM on one platform. Threads live inside it, as `thread_id` on sessions.
+
+Privilege is user-level (owner/admin), not agent-level. See [docs/isolation-model.md](docs/isolation-model.md) for the three isolation levels (`agent-shared`, `shared`, separate agents).
 
 ## Two-DB Session Split
 
-Each session has **two** SQLite files under `data/sessions/<agent_group_id>/<session_id>/`:
+Each session has **two** SQLite files under `data/sessions/<agent_id>/<session_id>/`:
 
 - `inbound.db` — host writes, container reads. `messages_in`, `delivered`, `destinations`, `session_routing`.
 - `outbound.db` — container writes, host reads. `messages_out`, `processing_ack`, `session_state`, `container_state`.
@@ -37,7 +39,7 @@ Exactly one writer per file, so there is no lock contention across the mount. He
 
 ## Central DB
 
-`data/nanomika.db` holds everything that isn't per-session: users, user_roles, agent_groups, messaging_groups, wiring, container_configs, unregistered_senders, schema_version. The migrations in `src/db/migrations/` define the schema; [docs/db-central.md](docs/db-central.md) describes every table.
+`data/nanomika.db` holds everything that isn't per-session: users, user_roles, agents, messaging_groups, wiring, container_configs, unregistered_senders, schema_version. The migrations in `src/db/migrations/` define the schema; [docs/db-central.md](docs/db-central.md) describes every table.
 
 For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the `sqlite3` CLI, which may not be installed. Prefer `ncl` for changes.
 
@@ -47,7 +49,7 @@ For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/index.ts`                                           | Entry point: startup checks, DB + migrations, first-start bootstrap, credential proxy, channel adapters, delivery polls, sweep, shutdown |
 | `src/bootstrap.ts`                                       | First start: creates the first agent, the `cli:local` owner and their wiring                                                             |
-| `src/router.ts`                                          | Inbound routing: messaging group → agent group → session → `inbound.db` → wake                                                           |
+| `src/router.ts`                                          | Inbound routing: messaging group → agent → session → `inbound.db` → wake                                                           |
 | `src/delivery.ts`                                        | Polls `outbound.db`, delivers via adapter, handles system actions (scheduling, agent creation)                                           |
 | `src/host-sweep.ts`                                      | 60s sweep: `processing_ack` sync, stale detection, due-message wake, recurrence                                                          |
 | `src/session-manager.ts`                                 | Resolves sessions; opens `inbound.db` / `outbound.db`; manages heartbeat path                                                            |
@@ -55,10 +57,10 @@ For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the
 | `src/container-runtime.ts`                               | Docker checks (runtime running, image present), host gateway, orphan cleanup                                                             |
 | `src/credential-proxy.ts`                                | Host HTTP proxy that adds the real Anthropic credential to container requests                                                            |
 | `src/command-gate.ts`                                    | Router-side slash-command gate — checks `user_roles` for admin commands                                                                  |
-| `src/group-init.ts`                                      | Per-agent-group filesystem scaffold                                                                                                      |
+| `src/agent-init.ts`                                      | Per-agent filesystem scaffold                                                                                                      |
 | `src/claude-md-compose.ts`                               | Composes the `CLAUDE.md` an agent sees from `container/CLAUDE.md` and module fragments                                                   |
-| `src/container-config.ts`, `src/db/container-configs.ts` | Per-group container config: DB rows, materialized to `groups/<folder>/container.json` at spawn                                           |
-| `src/container-restart.ts`                               | Kill + on-wake respawn for agent group containers                                                                                        |
+| `src/container-config.ts`, `src/db/container-configs.ts` | Per-agent container config: DB rows, materialized to `agents/<folder>/container.json` at spawn                                           |
+| `src/container-restart.ts`                               | Kill + on-wake respawn for agent containers                                                                                        |
 | `src/channels/`                                          | Channel adapters (`cli.ts`), the registry                                                                                                |
 | `src/cli/`                                               | The `ncl` admin CLI: socket server, dispatcher, resources                                                                                |
 | `src/db/`                                                | DB layer and migrations                                                                                                                  |
@@ -70,7 +72,7 @@ For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the
 | `container/skills/`                                      | Skills mounted into every agent session (`welcome`, `agent-browser`)                                                                     |
 | `container/CLAUDE.md`                                    | Base instructions shared by every agent                                                                                                  |
 | `scripts/chat.ts`                                        | The `pnpm run chat` terminal client                                                                                                      |
-| `groups/<folder>/`                                       | Per-agent-group files (`CLAUDE.local.md`, skills, working files). Not committed.                                                         |
+| `agents/<folder>/`                                       | Per-agent files (`CLAUDE.local.md`, skills, working files). Not committed.                                                         |
 
 ## Channels
 
@@ -92,33 +94,33 @@ ncl help
 
 | Resource         | Verbs                                                                                                                                     | What it is                                                            |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| groups           | list, get, create, update, delete, restart, config get/update, config add-mcp-server/remove-mcp-server, config add-package/remove-package | Agent groups (workspace, personality, container config)               |
+| agents           | list, get, create, update, delete, restart, config get/update, config add-mcp-server/remove-mcp-server, config add-package/remove-package | Agents (workspace, personality, container config)               |
 | messaging-groups | list, get, create, update, delete                                                                                                         | A single chat/channel on one platform                                 |
-| wirings          | list, get, create, update, delete                                                                                                         | Links a messaging group to an agent group (session mode, engage mode) |
+| wirings          | list, get, create, update, delete                                                                                                         | Links a messaging group to an agent (session mode, engage mode) |
 | users            | list, get, create, update                                                                                                                 | Platform identities (`<channel>:<handle>`)                            |
-| roles            | list, grant, revoke                                                                                                                       | Owner / admin privileges (global or scoped to an agent group)         |
-| members          | list, add, remove                                                                                                                         | Unprivileged access gate for an agent group                           |
-| destinations     | list, add, remove                                                                                                                         | Where an agent group can send messages                                |
+| roles            | list, grant, revoke                                                                                                                       | Owner / admin privileges (global or scoped to an agent)         |
+| members          | list, add, remove                                                                                                                         | Unprivileged access gate for an agent                           |
+| destinations     | list, add, remove                                                                                                                         | Where an agent can send messages                                |
 | sessions         | list, get                                                                                                                                 | Sessions (read-only)                                                  |
 | dropped-messages | list                                                                                                                                      | Messages that were not routed, with the reason (read-only)            |
 
-Flags are the column names in kebab-case (`--agent-group-id`). Key files: `src/cli/dispatch.ts` (dispatcher), `src/cli/crud.ts` (generic CRUD registration), `src/cli/resources/` (per-resource definitions).
+Flags are the column names in kebab-case (`--agent-id`). Key files: `src/cli/dispatch.ts` (dispatcher), `src/cli/crud.ts` (generic CRUD registration), `src/cli/resources/` (per-resource definitions).
 
 ## Container Config
 
-Per-agent-group container config (model, effort, packages, MCP servers, mounts) lives in the `container_configs` table. It is written to `groups/<folder>/container.json` at spawn time so the runner can read it. Manage it with `ncl groups config get/update`.
+Per-agent container config (model, effort, packages, MCP servers, mounts) lives in the `container_configs` table. It is written to `agents/<folder>/container.json` at spawn time so the runner can read it. Manage it with `ncl agents config get/update`.
 
 Agents cannot change their own config; the owner does it from the host.
 
-Key files: `src/db/container-configs.ts`, `src/container-config.ts`, `src/cli/resources/groups.ts`.
+Key files: `src/db/container-configs.ts`, `src/container-config.ts`, `src/cli/resources/agents.ts`.
 
 ## Container Restart
 
-`ncl groups restart --id <group-id> [--rebuild] [--message <text>]`. Kills running containers; if `--message` is provided, writes an `on_wake` message and respawns via the `onExit` callback. Without `--message`, containers come back on the next user message. `--rebuild` first builds a per-group image with the group's extra packages. It is host-only.
+`ncl agents restart --id <agent-id> [--rebuild] [--message <text>]`. Kills running containers; if `--message` is provided, writes an `on_wake` message and respawns via the `onExit` callback. Without `--message`, containers come back on the next user message. `--rebuild` first builds a per-agent image with the group's extra packages. It is host-only.
 
 The `on_wake` column on `messages_in` ensures wake messages are only picked up by a fresh container's first poll. This prevents a dying container (still in its SIGTERM grace period) from taking the message.
 
-Key files: `src/container-restart.ts`, `src/container-runner.ts` (`killContainer`, `buildAgentGroupImage`), `container/agent-runner/src/db/messages-in.ts` (`getPendingMessages`).
+Key files: `src/container-restart.ts`, `src/container-runner.ts` (`killContainer`, `buildAgentImage`), `container/agent-runner/src/db/messages-in.ts` (`getPendingMessages`).
 
 ## Secrets and the credential proxy
 
@@ -165,7 +167,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before preparing a pull request.
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Host logs                  | The terminal running `pnpm start`. There are no log files. `LOG_LEVEL=debug pnpm start` shows the full routing chain.                                                                  |
 | Was the message routed?    | `pnpm run ncl dropped-messages list`, `pnpm run ncl sessions list`                                                                                                                     |
-| Session DBs                | `data/sessions/<agent-group-id>/<session-id>/` — `inbound.db` (`messages_in`: did the message reach the container?), `outbound.db` (`messages_out`: did the agent produce a response?) |
+| Session DBs                | `data/sessions/<agent-id>/<session-id>/` — `inbound.db` (`messages_in`: did the message reach the container?), `outbound.db` (`messages_out`: did the agent produce a response?) |
 | Startup stops with `FATAL` | The message names the fix: no credential in `.env`, Docker not running, image not built, or checkout path too long for a Unix socket                                                   |
 | Host waits before starting | Crash-loop backoff (`src/circuit-breaker.ts`). A clean stop resets it.                                                                                                                 |
 

@@ -19,13 +19,7 @@ import { isSafeAttachmentName } from './attachment-safety.js';
 import type { OutboundFile } from './channels/adapter.js';
 import { SESSIONS_DIR } from './config.js';
 import { getMessagingGroup } from './db/messaging-groups.js';
-import {
-  createSession,
-  findSessionByAgentGroup,
-  findSessionForAgent,
-  getSession,
-  updateSession,
-} from './db/sessions.js';
+import { createSession, findSessionByAgent, findSessionForAgent, getSession, updateSession } from './db/sessions.js';
 import {
   ensureSchema,
   openInboundDb as openInboundDbRaw,
@@ -45,13 +39,8 @@ import type { Session } from './types.js';
  * With `create`, missing components are made one at a time (never through a
  * symlink).
  */
-export function safeSessionPath(
-  agentGroupId: string,
-  sessionId: string,
-  parts: string[],
-  create = false,
-): string | null {
-  let p = sessionDir(agentGroupId, sessionId);
+export function safeSessionPath(agentId: string, sessionId: string, parts: string[], create = false): string | null {
+  let p = sessionDir(agentId, sessionId);
   for (const part of parts) {
     if (!isSafeAttachmentName(part)) return null;
     p = path.join(p, part);
@@ -95,24 +84,24 @@ export function sessionsBaseDir(): string {
   return SESSIONS_DIR;
 }
 
-/** Directory for a specific session: sessions/{agent_group_id}/{session_id}/ */
-export function sessionDir(agentGroupId: string, sessionId: string): string {
-  return path.join(sessionsBaseDir(), agentGroupId, sessionId);
+/** Directory for a specific session: sessions/{agent_id}/{session_id}/ */
+export function sessionDir(agentId: string, sessionId: string): string {
+  return path.join(sessionsBaseDir(), agentId, sessionId);
 }
 
 /** Path to the host-owned inbound DB (messages_in + delivered). */
-export function inboundDbPath(agentGroupId: string, sessionId: string): string {
-  return path.join(sessionDir(agentGroupId, sessionId), 'inbound.db');
+export function inboundDbPath(agentId: string, sessionId: string): string {
+  return path.join(sessionDir(agentId, sessionId), 'inbound.db');
 }
 
 /** Path to the container-owned outbound DB (messages_out + processing_ack). */
-export function outboundDbPath(agentGroupId: string, sessionId: string): string {
-  return path.join(sessionDir(agentGroupId, sessionId), 'outbound.db');
+export function outboundDbPath(agentId: string, sessionId: string): string {
+  return path.join(sessionDir(agentId, sessionId), 'outbound.db');
 }
 
 /** Path to the container heartbeat file (touched instead of DB writes). */
-export function heartbeatPath(agentGroupId: string, sessionId: string): string {
-  return path.join(sessionDir(agentGroupId, sessionId), '.heartbeat');
+export function heartbeatPath(agentId: string, sessionId: string): string {
+  return path.join(sessionDir(agentId, sessionId), '.heartbeat');
 }
 
 function generateId(): string {
@@ -125,26 +114,26 @@ function generateId(): string {
  * Session modes:
  * - 'shared': one session per messaging group (ignores threadId)
  * - 'per-thread': one session per (messaging group, thread)
- * - 'agent-shared': one session per agent group — all messaging groups
+ * - 'agent-shared': one session per agent — all messaging groups
  *   wired with this mode share a single session (e.g. GitHub + Slack)
  */
 export function resolveSession(
-  agentGroupId: string,
+  agentId: string,
   messagingGroupId: string | null,
   threadId: string | null,
   sessionMode: 'shared' | 'per-thread' | 'agent-shared',
 ): { session: Session; created: boolean } {
-  // agent-shared: single session per agent group, regardless of messaging group
+  // agent-shared: single session per agent, regardless of messaging group
   if (sessionMode === 'agent-shared') {
-    const existing = findSessionByAgentGroup(agentGroupId);
+    const existing = findSessionByAgent(agentId);
     if (existing) {
       return { session: existing, created: false };
     }
   } else if (messagingGroupId) {
     const lookupThreadId = sessionMode === 'shared' ? null : threadId;
-    // Scope lookup by agent_group_id so fan-out to multiple agents in the
+    // Scope lookup by agent_id so fan-out to multiple agents in the
     // same chat doesn't accidentally deliver to the wrong agent's session.
-    const existing = findSessionForAgent(agentGroupId, messagingGroupId, lookupThreadId);
+    const existing = findSessionForAgent(agentId, messagingGroupId, lookupThreadId);
     if (existing) {
       return { session: existing, created: false };
     }
@@ -154,7 +143,7 @@ export function resolveSession(
   const lookupThreadId = sessionMode === 'per-thread' ? threadId : null;
   const session: Session = {
     id,
-    agent_group_id: agentGroupId,
+    agent_id: agentId,
     messaging_group_id: messagingGroupId,
     thread_id: lookupThreadId,
     status: 'active',
@@ -164,20 +153,20 @@ export function resolveSession(
   };
 
   createSession(session);
-  initSessionFolder(agentGroupId, id);
-  log.info('Session created', { id, agentGroupId, messagingGroupId, threadId: lookupThreadId, sessionMode });
+  initSessionFolder(agentId, id);
+  log.info('Session created', { id, agentId, messagingGroupId, threadId: lookupThreadId, sessionMode });
 
   return { session, created: true };
 }
 
 /** Create the session folder and initialize both DBs. */
-export function initSessionFolder(agentGroupId: string, sessionId: string): void {
-  const dir = sessionDir(agentGroupId, sessionId);
+export function initSessionFolder(agentId: string, sessionId: string): void {
+  const dir = sessionDir(agentId, sessionId);
   fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(path.join(dir, 'outbox'), { recursive: true });
 
-  ensureSchema(inboundDbPath(agentGroupId, sessionId), 'inbound');
-  ensureSchema(outboundDbPath(agentGroupId, sessionId), 'outbound');
+  ensureSchema(inboundDbPath(agentId, sessionId), 'inbound');
+  ensureSchema(outboundDbPath(agentId, sessionId), 'outbound');
 }
 
 /**
@@ -191,8 +180,8 @@ export function initSessionFolder(agentGroupId: string, sessionId: string): void
  * writeDestinations() (when installed) so the latest routing is always in
  * place, including after admin rewiring.
  */
-export function writeSessionRouting(agentGroupId: string, sessionId: string): void {
-  const dbPath = inboundDbPath(agentGroupId, sessionId);
+export function writeSessionRouting(agentId: string, sessionId: string): void {
+  const dbPath = inboundDbPath(agentId, sessionId);
   if (!fs.existsSync(dbPath)) return;
 
   const session = getSession(sessionId);
@@ -208,7 +197,7 @@ export function writeSessionRouting(agentGroupId: string, sessionId: string): vo
     }
   }
 
-  const db = openInboundDb(agentGroupId, sessionId);
+  const db = openInboundDb(agentId, sessionId);
   try {
     upsertSessionRouting(db, {
       channel_type: channelType,
@@ -229,7 +218,7 @@ export function writeSessionRouting(agentGroupId: string, sessionId: string): vo
  * at the top of this file.
  */
 export function writeSessionMessage(
-  agentGroupId: string,
+  agentId: string,
   sessionId: string,
   message: {
     id: string;
@@ -262,9 +251,9 @@ export function writeSessionMessage(
   },
 ): void {
   // Extract base64 attachment data, save to inbox, replace with file paths
-  const content = extractAttachmentFiles(agentGroupId, sessionId, message.id, message.content);
+  const content = extractAttachmentFiles(agentId, sessionId, message.id, message.content);
 
-  const db = openInboundDb(agentGroupId, sessionId);
+  const db = openInboundDb(agentId, sessionId);
   try {
     insertMessage(db, {
       id: message.id,
@@ -305,12 +294,7 @@ export function writeSessionMessage(
  *   3. `wx` flag on writeFileSync to refuse following a pre-existing symlink
  *      at the target file path or overwriting any existing file.
  */
-function extractAttachmentFiles(
-  agentGroupId: string,
-  sessionId: string,
-  messageId: string,
-  contentStr: string,
-): string {
+function extractAttachmentFiles(agentId: string, sessionId: string, messageId: string, contentStr: string): string {
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(contentStr);
@@ -340,7 +324,7 @@ function extractAttachmentFiles(
       });
     }
 
-    const inboxDir = safeSessionPath(agentGroupId, sessionId, ['inbox', messageId], true);
+    const inboxDir = safeSessionPath(agentId, sessionId, ['inbox', messageId], true);
     if (!inboxDir) {
       log.warn('Rejecting unsafe inbox directory', { messageId });
       continue;
@@ -375,18 +359,18 @@ function extractAttachmentFiles(
 }
 
 /** Open the inbound DB for a session (host reads/writes). */
-export function openInboundDb(agentGroupId: string, sessionId: string): Database.Database {
-  return openInboundDbRaw(inboundDbPath(agentGroupId, sessionId));
+export function openInboundDb(agentId: string, sessionId: string): Database.Database {
+  return openInboundDbRaw(inboundDbPath(agentId, sessionId));
 }
 
 /** Open the outbound DB for a session (host reads only). */
-export function openOutboundDb(agentGroupId: string, sessionId: string): Database.Database {
-  return openOutboundDbRaw(outboundDbPath(agentGroupId, sessionId));
+export function openOutboundDb(agentId: string, sessionId: string): Database.Database {
+  return openOutboundDbRaw(outboundDbPath(agentId, sessionId));
 }
 
 /** Open the outbound DB for a session with write access. Only safe to call when no container is running. */
-export function openOutboundDbRw(agentGroupId: string, sessionId: string): Database.Database {
-  return openOutboundDbRwRaw(outboundDbPath(agentGroupId, sessionId));
+export function openOutboundDbRw(agentId: string, sessionId: string): Database.Database {
+  return openOutboundDbRwRaw(outboundDbPath(agentId, sessionId));
 }
 
 /**
@@ -395,7 +379,7 @@ export function openOutboundDbRw(agentGroupId: string, sessionId: string): Datab
  * without waking a container.
  */
 export function writeOutboundDirect(
-  agentGroupId: string,
+  agentId: string,
   sessionId: string,
   message: {
     id: string;
@@ -406,7 +390,7 @@ export function writeOutboundDirect(
     content: string;
   },
 ): void {
-  const db = openOutboundDb(agentGroupId, sessionId);
+  const db = openOutboundDb(agentId, sessionId);
   try {
     db.prepare(
       `INSERT OR IGNORE INTO messages_out (id, seq, timestamp, kind, platform_id, channel_type, thread_id, content)
@@ -429,14 +413,14 @@ export function writeOutboundDirect(
  * failing the whole message.
  */
 export function readOutboxFiles(
-  agentGroupId: string,
+  agentId: string,
   sessionId: string,
   messageId: string,
   filenames: string[],
 ): OutboundFile[] | undefined {
-  const outboxDir = safeSessionPath(agentGroupId, sessionId, ['outbox', messageId]);
+  const outboxDir = safeSessionPath(agentId, sessionId, ['outbox', messageId]);
   if (!outboxDir) {
-    if (fs.existsSync(path.join(sessionDir(agentGroupId, sessionId), 'outbox', String(messageId)))) {
+    if (fs.existsSync(path.join(sessionDir(agentId, sessionId), 'outbox', String(messageId)))) {
       log.warn('Rejecting unsafe outbox directory', { messageId });
     }
     return undefined;
@@ -453,7 +437,7 @@ export function readOutboxFiles(
     else log.warn('Outbox file missing or not a regular file', { messageId, filename });
   }
   // Re-check after reading: a directory swapped for a symlink mid-read voids the result.
-  if (safeSessionPath(agentGroupId, sessionId, ['outbox', messageId]) !== outboxDir) return undefined;
+  if (safeSessionPath(agentId, sessionId, ['outbox', messageId]) !== outboxDir) return undefined;
   return files.length > 0 ? files : undefined;
 }
 
@@ -463,8 +447,8 @@ export function readOutboxFiles(
  * delivery caller — the message is already on the user's screen, and a
  * thrown error would trigger the delivery retry path and deliver twice.
  */
-export function clearOutbox(agentGroupId: string, sessionId: string, messageId: string): void {
-  const outboxDir = safeSessionPath(agentGroupId, sessionId, ['outbox', messageId]);
+export function clearOutbox(agentId: string, sessionId: string, messageId: string): void {
+  const outboxDir = safeSessionPath(agentId, sessionId, ['outbox', messageId]);
   if (!outboxDir) return;
   try {
     fs.rmSync(outboxDir, { recursive: true, force: true });

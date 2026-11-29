@@ -1,11 +1,11 @@
 /**
- * Regression test for #2525 — `ncl groups delete` must cascade dependent
- * rows in FK order so the final `DELETE FROM agent_groups` succeeds even
- * when the group has sessions, destinations, role grants, etc.
+ * Regression test for #2525 — `ncl agents delete` must cascade dependent
+ * rows in FK order so the final `DELETE FROM agents` succeeds even
+ * when the agent has sessions, destinations, role grants, etc.
  *
  * The bug pre-fix: the generic single-table DELETE handler ran a bare
- * `DELETE FROM agent_groups WHERE id = ?` which always failed with a
- * `SQLITE_CONSTRAINT_FOREIGNKEY` when anything pointed at the group.
+ * `DELETE FROM agents WHERE id = ?` which always failed with a
+ * `SQLITE_CONSTRAINT_FOREIGNKEY` when anything pointed at the agent.
  *
  * The test invokes `dispatch()` with the host caller, the same path
  * the `ncl` socket server uses.
@@ -18,26 +18,26 @@ vi.mock('../../../container-runner.js', () => ({
   isContainerRunning: vi.fn().mockReturnValue(false),
   getActiveContainerCount: vi.fn().mockReturnValue(0),
   killContainer: vi.fn(),
-  buildAgentGroupImage: vi.fn().mockResolvedValue(undefined),
+  buildAgentImage: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../../../config.js', async () => {
   const actual = await vi.importActual('../../../config.js');
   return {
     ...actual,
-    DATA_DIR: '/tmp/nanomika-test-cli-groups',
-    SESSIONS_DIR: '/tmp/nanomika-test-cli-groups' + '/sessions',
+    DATA_DIR: '/tmp/nanomika-test-cli-agents',
+    SESSIONS_DIR: '/tmp/nanomika-test-cli-agents' + '/sessions',
   };
 });
 
-const TEST_DIR = '/tmp/nanomika-test-cli-groups';
+const TEST_DIR = '/tmp/nanomika-test-cli-agents';
 
-import { initTestDb, closeDb, runMigrations, createAgentGroup, getDb } from '../../../db/index.js';
+import { initTestDb, closeDb, runMigrations, createAgent, getDb } from '../../../db/index.js';
 import { ensureContainerConfig } from '../../../db/container-configs.js';
 import { createSession } from '../../../db/sessions.js';
 import { dispatch } from '../../../cli/dispatch.js';
-// Side-effect import: registers the `groups-*` commands (including delete).
-import '../../../cli/resources/groups.js';
+// Side-effect import: registers the `agents-*` commands (including delete).
+import '../../../cli/resources/agents.js';
 
 function now(): string {
   return new Date().toISOString();
@@ -51,7 +51,7 @@ function count(sql: string, ...params: unknown[]): number {
   ).c;
 }
 
-describe('groups CLI delete cascades dependent rows (#2525)', () => {
+describe('agents CLI delete cascades dependent rows (#2525)', () => {
   beforeEach(() => {
     if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
     fs.mkdirSync(TEST_DIR, { recursive: true });
@@ -65,16 +65,16 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
     if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
   });
 
-  it('deletes a group with sessions, destinations, members, roles, and wirings', async () => {
+  it('deletes a agent with sessions, destinations, members, roles, and wirings', async () => {
     const GID = 'ag-victim';
     const SID = 'sess-victim-1';
     const MGID = 'mg-1';
     const UID = 'tg:42';
 
-    createAgentGroup({ id: GID, name: 'victim', folder: 'victim', created_at: now() });
+    createAgent({ id: GID, name: 'victim', folder: 'victim', created_at: now() });
     createSession({
       id: SID,
-      agent_group_id: GID,
+      agent_id: GID,
       messaging_group_id: null,
       thread_id: null,
       status: 'active',
@@ -98,32 +98,34 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
     ).run(MGID, now());
 
     db.prepare(
-      `INSERT INTO agent_destinations (agent_group_id, local_name, target_type, target_id, created_at)
+      `INSERT INTO agent_destinations (agent_id, local_name, target_type, target_id, created_at)
        VALUES (?, 'chan', 'channel', ?, ?)`,
     ).run(GID, MGID, now());
 
     db.prepare(
-      `INSERT INTO messaging_group_agents (id, messaging_group_id, agent_group_id, engage_mode, sender_scope, ignored_message_policy, session_mode, priority, created_at)
+      `INSERT INTO messaging_group_agents (id, messaging_group_id, agent_id, engage_mode, sender_scope, ignored_message_policy, session_mode, priority, created_at)
        VALUES ('mga-1', ?, ?, 'mention', 'all', 'drop', 'shared', 0, ?)`,
     ).run(MGID, GID, now());
 
-    db.prepare(
-      `INSERT INTO agent_group_members (user_id, agent_group_id, added_by, added_at) VALUES (?, ?, NULL, ?)`,
-    ).run(UID, GID, now());
+    db.prepare(`INSERT INTO agent_members (user_id, agent_id, added_by, added_at) VALUES (?, ?, NULL, ?)`).run(
+      UID,
+      GID,
+      now(),
+    );
 
     db.prepare(
-      `INSERT INTO user_roles (user_id, role, agent_group_id, granted_by, granted_at) VALUES (?, 'admin', ?, NULL, ?)`,
+      `INSERT INTO user_roles (user_id, role, agent_id, granted_by, granted_at) VALUES (?, 'admin', ?, NULL, ?)`,
     ).run(UID, GID, now());
 
     // Container config row exercises the ON DELETE CASCADE on container_configs.
     db.prepare(
       `INSERT INTO container_configs
-         (agent_group_id, model, effort, image_tag, assistant_name, max_messages_per_prompt,
+         (agent_id, model, effort, image_tag, assistant_name, max_messages_per_prompt,
           skills, mcp_servers, packages_apt, packages_npm, additional_mounts, updated_at)
        VALUES (?, NULL, NULL, NULL, NULL, NULL, '"all"', '{}', '[]', '[]', '[]', ?)`,
     ).run(GID, now());
 
-    const resp = await dispatch({ id: 'req-del', command: 'groups-delete', args: { id: GID } }, { caller: 'host' });
+    const resp = await dispatch({ id: 'req-del', command: 'agents-delete', args: { id: GID } }, { caller: 'host' });
 
     expect(resp.ok).toBe(true);
     const data = (resp as { ok: true; data: { deleted: string; removed: Record<string, number> } }).data;
@@ -133,30 +135,30 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
       agent_destinations_owned: 1,
       agent_destinations_pointing: 0,
       messaging_group_agents: 1,
-      agent_group_members: 1,
+      agent_members: 1,
       user_roles: 1,
       container_configs: 1,
     });
 
-    // The group and every dependent row must be gone.
-    expect(count('SELECT COUNT(*) AS c FROM agent_groups WHERE id = ?', GID)).toBe(0);
-    expect(count('SELECT COUNT(*) AS c FROM sessions WHERE agent_group_id = ?', GID)).toBe(0);
-    expect(count('SELECT COUNT(*) AS c FROM agent_destinations WHERE agent_group_id = ?', GID)).toBe(0);
-    expect(count('SELECT COUNT(*) AS c FROM messaging_group_agents WHERE agent_group_id = ?', GID)).toBe(0);
-    expect(count('SELECT COUNT(*) AS c FROM agent_group_members WHERE agent_group_id = ?', GID)).toBe(0);
-    expect(count('SELECT COUNT(*) AS c FROM user_roles WHERE agent_group_id = ?', GID)).toBe(0);
-    expect(count('SELECT COUNT(*) AS c FROM container_configs WHERE agent_group_id = ?', GID)).toBe(0);
+    // The agent and every dependent row must be gone.
+    expect(count('SELECT COUNT(*) AS c FROM agents WHERE id = ?', GID)).toBe(0);
+    expect(count('SELECT COUNT(*) AS c FROM sessions WHERE agent_id = ?', GID)).toBe(0);
+    expect(count('SELECT COUNT(*) AS c FROM agent_destinations WHERE agent_id = ?', GID)).toBe(0);
+    expect(count('SELECT COUNT(*) AS c FROM messaging_group_agents WHERE agent_id = ?', GID)).toBe(0);
+    expect(count('SELECT COUNT(*) AS c FROM agent_members WHERE agent_id = ?', GID)).toBe(0);
+    expect(count('SELECT COUNT(*) AS c FROM user_roles WHERE agent_id = ?', GID)).toBe(0);
+    expect(count('SELECT COUNT(*) AS c FROM container_configs WHERE agent_id = ?', GID)).toBe(0);
 
     // Unrelated tables untouched.
     expect(count('SELECT COUNT(*) AS c FROM users WHERE id = ?', UID)).toBe(1);
     expect(count('SELECT COUNT(*) AS c FROM messaging_groups WHERE id = ?', MGID)).toBe(1);
   });
 
-  it('removes polymorphic agent_destinations that point at the deleted group', async () => {
+  it('removes polymorphic agent_destinations that point at the deleted agent', async () => {
     const A = 'ag-a';
     const B = 'ag-b';
-    createAgentGroup({ id: A, name: 'a', folder: 'a', created_at: now() });
-    createAgentGroup({ id: B, name: 'b', folder: 'b', created_at: now() });
+    createAgent({ id: A, name: 'a', folder: 'a', created_at: now() });
+    createAgent({ id: B, name: 'b', folder: 'b', created_at: now() });
 
     const db = getDb();
 
@@ -164,25 +166,25 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
     // constraint enforces it, so without explicit cleanup the row would
     // dangle after A is deleted.
     db.prepare(
-      `INSERT INTO agent_destinations (agent_group_id, local_name, target_type, target_id, created_at)
+      `INSERT INTO agent_destinations (agent_id, local_name, target_type, target_id, created_at)
        VALUES (?, 'sibling', 'agent', ?, ?)`,
     ).run(B, A, now());
 
-    const resp = await dispatch({ id: 'req-del-a', command: 'groups-delete', args: { id: A } }, { caller: 'host' });
+    const resp = await dispatch({ id: 'req-del-a', command: 'agents-delete', args: { id: A } }, { caller: 'host' });
 
     expect(resp.ok).toBe(true);
     const data = (resp as { ok: true; data: { removed: Record<string, number> } }).data;
     expect(data.removed.agent_destinations_pointing).toBe(1);
 
     // A is gone, B remains, and B's stale destination is cleaned up.
-    expect(count('SELECT COUNT(*) AS c FROM agent_groups WHERE id = ?', A)).toBe(0);
-    expect(count('SELECT COUNT(*) AS c FROM agent_groups WHERE id = ?', B)).toBe(1);
-    expect(count('SELECT COUNT(*) AS c FROM agent_destinations WHERE agent_group_id = ?', B)).toBe(0);
+    expect(count('SELECT COUNT(*) AS c FROM agents WHERE id = ?', A)).toBe(0);
+    expect(count('SELECT COUNT(*) AS c FROM agents WHERE id = ?', B)).toBe(1);
+    expect(count('SELECT COUNT(*) AS c FROM agent_destinations WHERE agent_id = ?', B)).toBe(0);
   });
 
-  it('returns a handler error for an unknown group id', async () => {
+  it('returns a handler error for an unknown agent id', async () => {
     const resp = await dispatch(
-      { id: 'req-missing', command: 'groups-delete', args: { id: 'ag-does-not-exist' } },
+      { id: 'req-missing', command: 'agents-delete', args: { id: 'ag-does-not-exist' } },
       { caller: 'host' },
     );
 
@@ -192,7 +194,7 @@ describe('groups CLI delete cascades dependent rows (#2525)', () => {
   });
 });
 
-describe('groups CLI input validation', () => {
+describe('agents CLI input validation', () => {
   beforeEach(() => {
     if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
     fs.mkdirSync(TEST_DIR, { recursive: true });
@@ -207,29 +209,29 @@ describe('groups CLI input validation', () => {
   const run = (command: string, args: Record<string, unknown>) =>
     dispatch({ id: 'r', command, args }, { caller: 'host' });
 
-  it('refuses a group folder that is not a plain name', async () => {
+  it('refuses an agent folder that is not a plain name', async () => {
     for (const folder of ['..', '/Users/me', 'a/b', '.hidden', 'global']) {
-      const resp = await run('groups-create', { name: 'x', folder });
+      const resp = await run('agents-create', { name: 'x', folder });
       expect(resp.ok, folder).toBe(false);
     }
-    expect((await run('groups-create', { name: 'x', folder: 'research_1' })).ok).toBe(true);
+    expect((await run('agents-create', { name: 'x', folder: 'research_1' })).ok).toBe(true);
   });
 
   it('refuses package names with shell or Dockerfile syntax', async () => {
-    createAgentGroup({ id: 'ag-1', name: 'A', folder: 'a', created_at: now() });
+    createAgent({ id: 'ag-1', name: 'A', folder: 'a', created_at: now() });
     ensureContainerConfig('ag-1');
     for (const apt of ['curl; rm -rf /', 'x\nCOPY . /loot', '$(id)', '-oDebug::pkgProblemResolver=1']) {
-      expect((await run('groups-config-add-package', { id: 'ag-1', apt })).ok, apt).toBe(false);
+      expect((await run('agents-config-add-package', { id: 'ag-1', apt })).ok, apt).toBe(false);
     }
-    expect((await run('groups-config-add-package', { id: 'ag-1', npm: 'x && curl evil' })).ok).toBe(false);
-    expect((await run('groups-config-add-package', { id: 'ag-1', apt: 'ffmpeg' })).ok).toBe(true);
-    expect((await run('groups-config-add-package', { id: 'ag-1', npm: '@scope/pkg@1.2.3' })).ok).toBe(true);
+    expect((await run('agents-config-add-package', { id: 'ag-1', npm: 'x && curl evil' })).ok).toBe(false);
+    expect((await run('agents-config-add-package', { id: 'ag-1', apt: 'ffmpeg' })).ok).toBe(true);
+    expect((await run('agents-config-add-package', { id: 'ag-1', npm: '@scope/pkg@1.2.3' })).ok).toBe(true);
   });
 
   it('updates scalar fields and refuses an empty update', async () => {
-    createAgentGroup({ id: 'ag-1', name: 'A', folder: 'a', created_at: now() });
+    createAgent({ id: 'ag-1', name: 'A', folder: 'a', created_at: now() });
     ensureContainerConfig('ag-1');
-    expect((await run('groups-config-update', { id: 'ag-1' })).ok).toBe(false);
-    expect((await run('groups-config-update', { id: 'ag-1', model: 'sonnet' })).ok).toBe(true);
+    expect((await run('agents-config-update', { id: 'ag-1' })).ok).toBe(false);
+    expect((await run('agents-config-update', { id: 'ag-1', model: 'sonnet' })).ok).toBe(true);
   });
 });

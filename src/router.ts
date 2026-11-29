@@ -10,7 +10,7 @@
  *     upserted even if the message ends up dropped by agent wiring.
  *     Without the module, userId is null and downstream code tolerates it.
  *   - `setAccessGate` runs AFTER agent resolution so policy decisions can
- *     branch on the target agent group. Without the module, access is
+ *     branch on the target agent. Without the module, access is
  *     allow-all.
  *
  * `dropped_messages` is core audit infra. Core writes rows for structural
@@ -19,7 +19,7 @@
  */
 import { getChannelAdapter } from './channels/channel-registry.js';
 import { gateCommand } from './command-gate.js';
-import { getAgentGroup } from './db/agent-groups.js';
+import { getAgent } from './db/agents.js';
 import { recordDroppedMessage } from './db/dropped-messages.js';
 import {
   createMessagingGroup,
@@ -32,7 +32,7 @@ import { log } from './log.js';
 import { resolveSession, writeSessionMessage, writeOutboundDirect } from './session-manager.js';
 import { wakeContainer } from './container-runner.js';
 import { getSession } from './db/sessions.js';
-import type { AgentGroup, MessagingGroup, MessagingGroupAgent } from './types.js';
+import type { Agent, MessagingGroup, MessagingGroupAgent } from './types.js';
 import type { InboundEvent } from './channels/adapter.js';
 
 function generateId(): string {
@@ -73,7 +73,7 @@ export type AccessGateFn = (
   event: InboundEvent,
   userId: string | null,
   mg: MessagingGroup,
-  agentGroupId: string,
+  agentId: string,
 ) => AccessGateResult;
 
 let accessGate: AccessGateFn | null = null;
@@ -176,9 +176,9 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
       sender_name: safeParseContent(event.message.content).sender ?? null,
       reason: 'no_agent_wired',
       messaging_group_id: mg.id,
-      agent_group_id: null,
+      agent_id: null,
     });
-    log.warn('MESSAGE DROPPED — no agent groups wired', {
+    log.warn('MESSAGE DROPPED — no agents wired', {
       messagingGroupId: mg.id,
       channelType: event.channelType,
       platformId: event.platformId,
@@ -217,17 +217,17 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
   let accessRefused = false;
 
   for (const agent of agents) {
-    const agentGroup = getAgentGroup(agent.agent_group_id);
-    if (!agentGroup) continue;
+    const agentRow = getAgent(agent.agent_id);
+    if (!agentRow) continue;
 
     const engages = evaluateEngage(agent, messageText, isMention, mg, event.threadId);
 
-    const accessOk = engages && (!accessGate || accessGate(event, userId, mg, agent.agent_group_id).allowed);
+    const accessOk = engages && (!accessGate || accessGate(event, userId, mg, agent.agent_id).allowed);
     if (engages && !accessOk) accessRefused = true;
     const scopeOk = engages && (!senderScopeGate || senderScopeGate(event, userId, mg, agent).allowed);
 
     if (engages && accessOk && scopeOk) {
-      await deliverToAgent(agent, agentGroup, mg, event, userId, adapter?.supportsThreads === true, true);
+      await deliverToAgent(agent, agentRow, mg, event, userId, adapter?.supportsThreads === true, true);
       engagedCount++;
 
       // Mention-sticky: ask the adapter to subscribe the thread so the
@@ -258,11 +258,11 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
       // message (which also stages their attachments to disk via
       // writeSessionMessage → extractAttachmentFiles) is exactly what the
       // gate is meant to prevent.
-      await deliverToAgent(agent, agentGroup, mg, event, userId, adapter?.supportsThreads === true, false);
+      await deliverToAgent(agent, agentRow, mg, event, userId, adapter?.supportsThreads === true, false);
       accumulatedCount++;
     } else {
       log.debug('Message not engaged for agent (drop policy)', {
-        agentGroupId: agent.agent_group_id,
+        agentId: agent.agent_id,
         engage_mode: agent.engage_mode,
         engages,
         accessOk,
@@ -279,7 +279,7 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
       sender_name: parsed.sender ?? null,
       reason: 'no_agent_engaged',
       messaging_group_id: mg.id,
-      agent_group_id: null,
+      agent_id: null,
     });
   }
 }
@@ -291,7 +291,7 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
  *   'mention'        — bot must be mentioned on the platform. Resolved by
  *                      the adapter (SDK-level) and forwarded as
  *                      `event.message.isMention`. Agent display name
- *                      (`agent_group.name`) is irrelevant — users address
+ *                      (`agent.name`) is irrelevant — users address
  *                      the bot via its platform username (@botname on
  *                      Telegram, user-id mention on Slack/Discord), not
  *                      via the agent's NanoMika-side display name. If a
@@ -329,7 +329,7 @@ function evaluateEngage(
       // Sticky follow-up: session already exists for this (agent, mg, thread)
       // — the thread was activated before, keep firing.
       if (mg.is_group === 0) return false; // DMs never use mention-sticky sensibly
-      const existing = findSessionForAgent(agent.agent_group_id, mg.id, threadId);
+      const existing = findSessionForAgent(agent.agent_id, mg.id, threadId);
       return existing !== undefined;
     }
     default:
@@ -339,7 +339,7 @@ function evaluateEngage(
 
 async function deliverToAgent(
   agent: MessagingGroupAgent,
-  agentGroup: AgentGroup,
+  target: Agent,
   mg: MessagingGroup,
   event: InboundEvent,
   userId: string | null,
@@ -355,7 +355,7 @@ async function deliverToAgent(
     effectiveSessionMode = 'per-thread';
   }
 
-  const { session, created } = resolveSession(agent.agent_group_id, mg.id, event.threadId, effectiveSessionMode);
+  const { session, created } = resolveSession(agent.agent_id, mg.id, event.threadId, effectiveSessionMode);
 
   // The inbound row's (channel_type, platform_id, thread_id) is the address
   // the agent's reply will be delivered to. Normally it mirrors the source
@@ -371,13 +371,13 @@ async function deliverToAgent(
   // Filtered commands are dropped silently. Denied admin commands get a
   // permission-denied response written directly to messages_out.
   if (event.message.kind === 'chat') {
-    const gate = gateCommand(event.message.content, userId, agent.agent_group_id);
+    const gate = gateCommand(event.message.content, userId, agent.agent_id);
     if (gate.action === 'filter') {
-      log.debug('Filtered command dropped by gate', { agentGroupId: agent.agent_group_id });
+      log.debug('Filtered command dropped by gate', { agentId: agent.agent_id });
       return;
     }
     if (gate.action === 'deny') {
-      writeOutboundDirect(session.agent_group_id, session.id, {
+      writeOutboundDirect(session.agent_id, session.id, {
         id: `deny-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         kind: 'chat',
         platformId: deliveryAddr.platformId,
@@ -385,13 +385,13 @@ async function deliverToAgent(
         threadId: deliveryAddr.threadId,
         content: JSON.stringify({ text: `Permission denied: ${gate.command} requires admin access.` }),
       });
-      log.info('Admin command denied by gate', { command: gate.command, userId, agentGroupId: agent.agent_group_id });
+      log.info('Admin command denied by gate', { command: gate.command, userId, agentId: agent.agent_id });
       return;
     }
   }
 
-  writeSessionMessage(session.agent_group_id, session.id, {
-    id: messageIdForAgent(event.message.id, agent.agent_group_id),
+  writeSessionMessage(session.agent_id, session.id, {
+    id: messageIdForAgent(event.message.id, agent.agent_id),
     kind: event.message.kind,
     timestamp: event.message.timestamp,
     platformId: deliveryAddr.platformId,
@@ -403,19 +403,19 @@ async function deliverToAgent(
 
   log.info('Message routed', {
     sessionId: session.id,
-    agentGroup: agent.agent_group_id,
+    agent: agent.agent_id,
     engage_mode: agent.engage_mode,
     kind: event.message.kind,
     userId,
     wake,
     created,
-    agentGroupName: agentGroup.name,
+    agentName: target.name,
   });
 
   if (wake) {
     // Typing indicator + wake are only for the engaged branch; accumulated
     // messages sit silently until a real trigger fires.
-    startTypingRefresh(session.id, session.agent_group_id, event.channelType, event.platformId, event.threadId);
+    startTypingRefresh(session.id, session.agent_id, event.channelType, event.platformId, event.threadId);
     const freshSession = getSession(session.id);
     if (freshSession) {
       const woke = await wakeContainer(freshSession);
@@ -431,9 +431,9 @@ async function deliverToAgent(
  * When fanning out, the same inbound message lands in multiple per-agent
  * session DBs. messages_in.id is PRIMARY KEY, so reuse of the raw id would
  * collide across sessions (or, more subtly, within one session if re-routed
- * after a retry). Namespace by agent_group_id to keep ids unique per session.
+ * after a retry). Namespace by agent_id to keep ids unique per session.
  */
-function messageIdForAgent(baseId: string | undefined, agentGroupId: string): string {
+function messageIdForAgent(baseId: string | undefined, agentId: string): string {
   const id = baseId && baseId.length > 0 ? baseId : generateId();
-  return `${id}:${agentGroupId}`;
+  return `${id}:${agentId}`;
 }

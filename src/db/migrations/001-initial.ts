@@ -7,7 +7,7 @@ export const migration001: Migration = {
   name: 'initial-schema',
   up(db: Database.Database) {
     db.exec(`
-      CREATE TABLE agent_groups (
+      CREATE TABLE agents (
         id               TEXT PRIMARY KEY,
         name             TEXT NOT NULL,
         folder           TEXT NOT NULL UNIQUE,
@@ -33,7 +33,7 @@ export const migration001: Migration = {
       CREATE TABLE messaging_group_agents (
         id                     TEXT PRIMARY KEY,
         messaging_group_id     TEXT NOT NULL REFERENCES messaging_groups(id),
-        agent_group_id         TEXT NOT NULL REFERENCES agent_groups(id),
+        agent_id         TEXT NOT NULL REFERENCES agents(id),
         session_mode           TEXT DEFAULT 'shared',
         priority               INTEGER DEFAULT 0,
         created_at             TEXT NOT NULL,
@@ -41,7 +41,7 @@ export const migration001: Migration = {
         engage_pattern         TEXT,
         sender_scope           TEXT,
         ignored_message_policy TEXT,
-        UNIQUE(messaging_group_id, agent_group_id)
+        UNIQUE(messaging_group_id, agent_id)
       );
 
       CREATE TABLE users (
@@ -52,31 +52,31 @@ export const migration001: Migration = {
       );
 
       -- role ∈ {owner, admin}
-      -- owner: agent_group_id must be NULL (always global)
-      -- admin: agent_group_id NULL = global, else scoped
+      -- owner: agent_id must be NULL (always global)
+      -- admin: agent_id NULL = global, else scoped
       CREATE TABLE user_roles (
         user_id        TEXT NOT NULL REFERENCES users(id),
         role           TEXT NOT NULL,
-        agent_group_id TEXT REFERENCES agent_groups(id),
+        agent_id TEXT REFERENCES agents(id),
         granted_by     TEXT REFERENCES users(id),
         granted_at     TEXT NOT NULL,
-        PRIMARY KEY (user_id, role, agent_group_id)
+        PRIMARY KEY (user_id, role, agent_id)
       );
-      CREATE INDEX idx_user_roles_scope ON user_roles(agent_group_id, role);
+      CREATE INDEX idx_user_roles_scope ON user_roles(agent_id, role);
 
-      -- "known" membership in an agent group. Admin @ A implies membership
+      -- "known" membership in an agent. Admin @ A implies membership
       -- without needing a row (invariant enforced in code).
-      CREATE TABLE agent_group_members (
+      CREATE TABLE agent_members (
         user_id        TEXT NOT NULL REFERENCES users(id),
-        agent_group_id TEXT NOT NULL REFERENCES agent_groups(id),
+        agent_id TEXT NOT NULL REFERENCES agents(id),
         added_by       TEXT REFERENCES users(id),
         added_at       TEXT NOT NULL,
-        PRIMARY KEY (user_id, agent_group_id)
+        PRIMARY KEY (user_id, agent_id)
       );
 
       CREATE TABLE sessions (
         id                 TEXT PRIMARY KEY,
-        agent_group_id     TEXT NOT NULL REFERENCES agent_groups(id),
+        agent_id     TEXT NOT NULL REFERENCES agents(id),
         messaging_group_id TEXT REFERENCES messaging_groups(id),
         thread_id          TEXT,
         status             TEXT DEFAULT 'active',
@@ -84,7 +84,7 @@ export const migration001: Migration = {
         last_active        TEXT,
         created_at         TEXT NOT NULL
       );
-      CREATE INDEX idx_sessions_agent_group ON sessions(agent_group_id);
+      CREATE INDEX idx_sessions_agent ON sessions(agent_id);
       CREATE INDEX idx_sessions_lookup ON sessions(messaging_group_id, thread_id);
 
       CREATE TABLE unregistered_senders (
@@ -94,7 +94,7 @@ export const migration001: Migration = {
         sender_name        TEXT,
         reason             TEXT NOT NULL,
         messaging_group_id TEXT,
-        agent_group_id     TEXT,
+        agent_id     TEXT,
         message_count      INTEGER NOT NULL DEFAULT 1,
         first_seen         TEXT NOT NULL,
         last_seen          TEXT NOT NULL,
@@ -103,7 +103,7 @@ export const migration001: Migration = {
       CREATE INDEX idx_unregistered_senders_last_seen ON unregistered_senders(last_seen);
 
       CREATE TABLE container_configs (
-        agent_group_id          TEXT PRIMARY KEY REFERENCES agent_groups(id) ON DELETE CASCADE,
+        agent_id          TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
         model                   TEXT,
         effort                  TEXT,
         image_tag               TEXT,
@@ -120,14 +120,14 @@ export const migration001: Migration = {
       -- Per-agent named map of allowed message targets. A row is both the
       -- routing entry and the ACL: no row = unauthorized.
       -- target_type 'channel' references messaging_groups(id),
-      -- 'agent' references agent_groups(id). Names are scoped per source agent.
+      -- 'agent' references agents(id). Names are scoped per source agent.
       CREATE TABLE agent_destinations (
-        agent_group_id  TEXT NOT NULL REFERENCES agent_groups(id),
+        agent_id  TEXT NOT NULL REFERENCES agents(id),
         local_name      TEXT NOT NULL,
         target_type     TEXT NOT NULL,
         target_id       TEXT NOT NULL,
         created_at      TEXT NOT NULL,
-        PRIMARY KEY (agent_group_id, local_name)
+        PRIMARY KEY (agent_id, local_name)
       );
       CREATE INDEX idx_agent_dest_target ON agent_destinations(target_type, target_id);
     `);

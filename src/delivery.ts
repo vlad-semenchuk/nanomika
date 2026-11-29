@@ -10,7 +10,7 @@
 import type Database from 'better-sqlite3';
 
 import { getActiveSessions, getRunningSessions } from './db/sessions.js';
-import { getAgentGroup } from './db/agent-groups.js';
+import { getAgent } from './db/agents.js';
 import { getDb, hasTable } from './db/connection.js';
 import { getMessagingGroupByPlatform } from './db/messaging-groups.js';
 import {
@@ -129,14 +129,14 @@ export async function deliverSessionMessages(session: Session): Promise<void> {
 }
 
 async function drainSession(session: Session): Promise<void> {
-  const agentGroup = getAgentGroup(session.agent_group_id);
-  if (!agentGroup) return;
+  const agent = getAgent(session.agent_id);
+  if (!agent) return;
 
   let outDb: Database.Database;
   let inDb: Database.Database;
   try {
-    outDb = openOutboundDb(agentGroup.id, session.id);
-    inDb = openInboundDb(agentGroup.id, session.id);
+    outDb = openOutboundDb(agent.id, session.id);
+    inDb = openInboundDb(agent.id, session.id);
   } catch {
     return; // DBs might not exist yet
   }
@@ -269,13 +269,11 @@ async function deliverMessage(
     // of importing `hasDestination` so core doesn't depend on the module.
     if (!isOriginChat && hasTable(getDb(), 'agent_destinations')) {
       const row = getDb()
-        .prepare(
-          'SELECT 1 FROM agent_destinations WHERE agent_group_id = ? AND target_type = ? AND target_id = ? LIMIT 1',
-        )
-        .get(session.agent_group_id, 'channel', mg.id);
+        .prepare('SELECT 1 FROM agent_destinations WHERE agent_id = ? AND target_type = ? AND target_id = ? LIMIT 1')
+        .get(session.agent_id, 'channel', mg.id);
       if (!row) {
         throw new Error(
-          `unauthorized channel destination: ${session.agent_group_id} cannot send to ${mg.channel_type}/${mg.platform_id}`,
+          `unauthorized channel destination: ${session.agent_id} cannot send to ${mg.channel_type}/${mg.platform_id}`,
         );
       }
     }
@@ -292,7 +290,7 @@ async function deliverMessage(
   // extractAttachmentFiles) — delivery just hands buffers to the adapter.
   const files =
     Array.isArray(content.files) && content.files.length > 0
-      ? readOutboxFiles(session.agent_group_id, session.id, msg.id, content.files as string[])
+      ? readOutboxFiles(session.agent_id, session.id, msg.id, content.files as string[])
       : undefined;
 
   const platformMsgId = await deliveryAdapter.deliver(
@@ -311,7 +309,7 @@ async function deliverMessage(
     fileCount: files?.length,
   });
 
-  clearOutbox(session.agent_group_id, session.id, msg.id);
+  clearOutbox(session.agent_id, session.id, msg.id);
 
   return platformMsgId;
 }

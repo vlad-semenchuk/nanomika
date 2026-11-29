@@ -10,11 +10,11 @@ dist/
 data/
 logs/
 
-# Groups - per-installation state, not tracked
-groups/*
+# Agents - per-installation state, not tracked
+agents/*
 
 # Composer-managed CLAUDE.md artifacts (regenerated every spawn) and
-# per-group memory (CLAUDE.local.md) must never be committed.
+# per-agent memory (CLAUDE.local.md) must never be committed.
 **/CLAUDE.local.md
 **/.claude-shared.md
 **/.claude-fragments/

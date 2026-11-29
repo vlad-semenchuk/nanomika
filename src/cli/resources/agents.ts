@@ -1,8 +1,8 @@
 import { assertValidPackage, type McpServerConfig } from '../../container-config.js';
-import { buildAgentGroupImage } from '../../container-runner.js';
-import { restartAgentGroupContainers } from '../../container-restart.js';
+import { buildAgentImage } from '../../container-runner.js';
+import { restartAgentContainers } from '../../container-restart.js';
 import { getDb, hasTable } from '../../db/connection.js';
-import { assertValidGroupFolder } from '../../group-folder.js';
+import { assertValidAgentFolder } from '../../agent-folder.js';
 import {
   getContainerConfig,
   updateContainerConfigScalars,
@@ -14,7 +14,7 @@ import { registerResource } from '../crud.js';
 /** Deserialize JSON columns for display. */
 function presentConfig(row: ContainerConfigRow): Record<string, unknown> {
   return {
-    agent_group_id: row.agent_group_id,
+    agent_id: row.agent_id,
     model: row.model,
     effort: row.effort,
     image_tag: row.image_tag,
@@ -30,11 +30,11 @@ function presentConfig(row: ContainerConfigRow): Record<string, unknown> {
 }
 
 registerResource({
-  name: 'group',
-  plural: 'groups',
-  table: 'agent_groups',
+  name: 'agent',
+  plural: 'agents',
+  table: 'agents',
   description:
-    'Agent group — a logical agent identity. Each group has its own workspace folder (CLAUDE.md, skills, container config), conversation history, and container image. Multiple messaging groups can be wired to one agent group.',
+    'Agent — a logical agent identity. Each agent has its own workspace folder (CLAUDE.md, skills, container config), conversation history, and container image. Multiple messaging groups can be wired to one agent.',
   idColumn: 'id',
   columns: [
     { name: 'id', type: 'string', description: 'UUID.', generated: true },
@@ -49,9 +49,9 @@ registerResource({
       name: 'folder',
       type: 'string',
       description:
-        'Directory name under groups/ on the host: letters, digits, "-" and "_", up to 64 characters. Must be unique. Contains CLAUDE.md, skills/, and container.json. Cannot be changed after creation.',
+        'Directory name under agents/ on the host: letters, digits, "-" and "_", up to 64 characters. Must be unique. Contains CLAUDE.md, skills/, and container.json. Cannot be changed after creation.',
       required: true,
-      validate: (v) => assertValidGroupFolder(String(v)),
+      validate: (v) => assertValidAgentFolder(String(v)),
     },
     { name: 'created_at', type: 'string', description: 'Auto-set.', generated: true },
   ],
@@ -63,18 +63,18 @@ registerResource({
     delete: {
       access: 'open',
       description:
-        'Delete an agent group and its dependent rows (sessions, destinations, role grants, ' +
+        'Delete an agent and its dependent rows (sessions, destinations, role grants, ' +
         'memberships, channel wirings). FK-ordered cascade in a single transaction. ' +
-        'Use --id <group-id>. Out of scope: killing running containers, on-disk cleanup of groups/<folder>/ and data/sessions/<group-id>/.',
+        'Use --id <agent-id>. Out of scope: killing running containers, on-disk cleanup of agents/<folder>/ and data/sessions/<agent-id>/.',
       handler: async (args) => {
         const id = args.id as string;
         if (!id) throw new Error('--id is required');
         const db = getDb();
 
-        // Verify the group exists before doing anything — preserves the
+        // Verify the agent exists before doing anything — preserves the
         // genericDelete behaviour of throwing "not found" for unknown IDs.
-        const exists = db.prepare('SELECT 1 FROM agent_groups WHERE id = ? LIMIT 1').get(id);
-        if (!exists) throw new Error(`group not found: ${id}`);
+        const exists = db.prepare('SELECT 1 FROM agents WHERE id = ? LIMIT 1').get(id);
+        if (!exists) throw new Error(`Agent not found: ${id}`);
 
         const hasAgentDestinations = hasTable(db, 'agent_destinations');
 
@@ -83,39 +83,37 @@ registerResource({
         // we missed), so the central DB stays consistent. The `removed` counts
         // are sourced from each DELETE's `changes` so they describe exactly
         // what the transaction did, not a separate pre-flight snapshot.
-        const cascade = db.transaction((groupId: string) => {
+        const cascade = db.transaction((agentId: string) => {
           const counts = {
             sessions: 0,
             agent_destinations_owned: 0,
             agent_destinations_pointing: 0,
             messaging_group_agents: 0,
-            agent_group_members: 0,
+            agent_members: 0,
             user_roles: 0,
             container_configs: 0,
           };
 
           if (hasAgentDestinations) {
             counts.agent_destinations_owned = db
-              .prepare('DELETE FROM agent_destinations WHERE agent_group_id = ?')
-              .run(groupId).changes;
+              .prepare('DELETE FROM agent_destinations WHERE agent_id = ?')
+              .run(agentId).changes;
             counts.agent_destinations_pointing = db
               .prepare('DELETE FROM agent_destinations WHERE target_type = ? AND target_id = ?')
-              .run('agent', groupId).changes;
+              .run('agent', agentId).changes;
           }
-          counts.sessions = db.prepare('DELETE FROM sessions WHERE agent_group_id = ?').run(groupId).changes;
+          counts.sessions = db.prepare('DELETE FROM sessions WHERE agent_id = ?').run(agentId).changes;
           counts.messaging_group_agents = db
-            .prepare('DELETE FROM messaging_group_agents WHERE agent_group_id = ?')
-            .run(groupId).changes;
-          counts.agent_group_members = db
-            .prepare('DELETE FROM agent_group_members WHERE agent_group_id = ?')
-            .run(groupId).changes;
-          counts.user_roles = db.prepare('DELETE FROM user_roles WHERE agent_group_id = ?').run(groupId).changes;
-          // The initial schema has ON DELETE CASCADE on container_configs.agent_group_id;
+            .prepare('DELETE FROM messaging_group_agents WHERE agent_id = ?')
+            .run(agentId).changes;
+          counts.agent_members = db.prepare('DELETE FROM agent_members WHERE agent_id = ?').run(agentId).changes;
+          counts.user_roles = db.prepare('DELETE FROM user_roles WHERE agent_id = ?').run(agentId).changes;
+          // The initial schema has ON DELETE CASCADE on container_configs.agent_id;
           // the explicit delete here mirrors the other tables and surfaces the count.
           counts.container_configs = db
-            .prepare('DELETE FROM container_configs WHERE agent_group_id = ?')
-            .run(groupId).changes;
-          db.prepare('DELETE FROM agent_groups WHERE id = ?').run(groupId);
+            .prepare('DELETE FROM container_configs WHERE agent_id = ?')
+            .run(agentId).changes;
+          db.prepare('DELETE FROM agents WHERE id = ?').run(agentId);
           return counts;
         });
         const removed = cascade(id);
@@ -126,7 +124,7 @@ registerResource({
     restart: {
       access: 'open',
       description:
-        'Restart containers for a group. Use --id <group-id> [--rebuild] [--message <text>]. ' +
+        'Restart containers for an agent. Use --id <agent-id> [--rebuild] [--message <text>]. ' +
         '--rebuild rebuilds the container image first (required for package changes). ' +
         '--message sets an on-wake instruction for the fresh container to act on when it starts — ' +
         'use this when you need to continue after the restart (e.g. verify a new tool works, notify the user). ' +
@@ -135,34 +133,34 @@ registerResource({
         const id = args.id as string;
         if (!id) throw new Error('--id is required');
         if (args.rebuild) {
-          await buildAgentGroupImage(id);
+          await buildAgentImage(id);
         }
         const message = args.message as string | undefined;
-        const count = restartAgentGroupContainers(id, 'restarted via ncl', message);
+        const count = restartAgentContainers(id, 'restarted via ncl', message);
         return { restarted: count, rebuilt: !!args.rebuild };
       },
     },
     'config get': {
       access: 'open',
-      description: 'Show the container config for a group. Use --id <group-id>.',
+      description: 'Show the container config for an agent. Use --id <agent-id>.',
       handler: async (args) => {
         const id = args.id as string;
         if (!id) throw new Error('--id is required');
         const row = getContainerConfig(id);
-        if (!row) throw new Error(`No container config for group: ${id}`);
+        if (!row) throw new Error(`No container config for agent: ${id}`);
         return presentConfig(row);
       },
     },
     'config update': {
       access: 'open',
       description:
-        'Update container config scalar fields. Changes are saved but do NOT take effect until you run `ncl groups restart`. ' +
-        'Use --id <group-id> and any of: --model, --effort, --image-tag, --assistant-name, --max-messages-per-prompt.',
+        'Update container config scalar fields. Changes are saved but do NOT take effect until you run `ncl agents restart`. ' +
+        'Use --id <agent-id> and any of: --model, --effort, --image-tag, --assistant-name, --max-messages-per-prompt.',
       handler: async (args) => {
         const id = args.id as string;
         if (!id) throw new Error('--id is required');
         const row = getContainerConfig(id);
-        if (!row) throw new Error(`No container config for group: ${id}`);
+        if (!row) throw new Error(`No container config for agent: ${id}`);
 
         const updates: Partial<
           Pick<ContainerConfigRow, 'model' | 'effort' | 'image_tag' | 'assistant_name' | 'max_messages_per_prompt'>
@@ -189,8 +187,8 @@ registerResource({
     'config add-mcp-server': {
       access: 'open',
       description:
-        'Add an MCP server to a group. Requires `ncl groups restart` to take effect. ' +
-        'Use --id <group-id> --name <server-name> --command <cmd> [--args <json-array>] [--env <json-object>].',
+        'Add an MCP server to an agent. Requires `ncl agents restart` to take effect. ' +
+        'Use --id <agent-id> --name <server-name> --command <cmd> [--args <json-array>] [--env <json-object>].',
       handler: async (args) => {
         const id = args.id as string;
         if (!id) throw new Error('--id is required');
@@ -200,7 +198,7 @@ registerResource({
         if (!command) throw new Error('--command is required');
 
         const row = getContainerConfig(id);
-        if (!row) throw new Error(`No container config for group: ${id}`);
+        if (!row) throw new Error(`No container config for agent: ${id}`);
 
         const servers = JSON.parse(row.mcp_servers) as Record<string, McpServerConfig>;
         servers[name] = {
@@ -216,7 +214,7 @@ registerResource({
     'config remove-mcp-server': {
       access: 'open',
       description:
-        'Remove an MCP server from a group. Requires `ncl groups restart` to take effect. Use --id <group-id> --name <server-name>.',
+        'Remove an MCP server from an agent. Requires `ncl agents restart` to take effect. Use --id <agent-id> --name <server-name>.',
       handler: async (args) => {
         const id = args.id as string;
         if (!id) throw new Error('--id is required');
@@ -224,7 +222,7 @@ registerResource({
         if (!name) throw new Error('--name is required');
 
         const row = getContainerConfig(id);
-        if (!row) throw new Error(`No container config for group: ${id}`);
+        if (!row) throw new Error(`No container config for agent: ${id}`);
 
         const servers = JSON.parse(row.mcp_servers) as Record<string, McpServerConfig>;
         if (!servers[name]) throw new Error(`MCP server "${name}" not found`);
@@ -237,13 +235,13 @@ registerResource({
     'config add-package': {
       access: 'open',
       description:
-        'Add a package to a group. Requires `ncl groups restart --rebuild` to take effect. Use --id <group-id> and --apt <pkg> or --npm <pkg>.',
+        'Add a package to an agent. Requires `ncl agents restart --rebuild` to take effect. Use --id <agent-id> and --apt <pkg> or --npm <pkg>.',
       handler: async (args) => {
         const id = args.id as string;
         if (!id) throw new Error('--id is required');
 
         const row = getContainerConfig(id);
-        if (!row) throw new Error(`No container config for group: ${id}`);
+        if (!row) throw new Error(`No container config for agent: ${id}`);
 
         const apt = args.apt as string | undefined;
         const npm = args.npm as string | undefined;
@@ -268,20 +266,20 @@ registerResource({
 
         return {
           added: { apt: apt || null, npm: npm || null },
-          note: 'Image rebuild required for packages to take effect: run `ncl groups restart --rebuild`.',
+          note: 'Image rebuild required for packages to take effect: run `ncl agents restart --rebuild`.',
         };
       },
     },
     'config remove-package': {
       access: 'open',
       description:
-        'Remove a package from a group. Requires `ncl groups restart --rebuild` to take effect. Use --id <group-id> and --apt <pkg> or --npm <pkg>.',
+        'Remove a package from an agent. Requires `ncl agents restart --rebuild` to take effect. Use --id <agent-id> and --apt <pkg> or --npm <pkg>.',
       handler: async (args) => {
         const id = args.id as string;
         if (!id) throw new Error('--id is required');
 
         const row = getContainerConfig(id);
-        if (!row) throw new Error(`No container config for group: ${id}`);
+        if (!row) throw new Error(`No container config for agent: ${id}`);
 
         const apt = args.apt as string | undefined;
         const npm = args.npm as string | undefined;

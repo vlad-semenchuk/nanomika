@@ -8,7 +8,7 @@ NanoMika is built for one person running it on their own machine. This page says
 | -------------------------------------------- | --------- | ------------------------------------------------------------- |
 | The operator (the OS user who runs the host) | Full      | Owns the machine, `.env`, the databases and the local sockets |
 | Owners and admins (`user_roles`)             | High      | Administer agents, wirings and members through `ncl`          |
-| Members of an agent group                    | Limited   | May talk to that agent. Cannot change anything.               |
+| Members of an agent                    | Limited   | May talk to that agent. Cannot change anything.               |
 | Unknown senders                              | None      | Dropped under `strict`, accepted under `public`               |
 | Agents (code in containers)                  | Sandboxed | Act on message content, which can carry prompt injection      |
 
@@ -24,10 +24,10 @@ Mounted into every container:
 
 | Host path                                                                     | In the container         | Access     |
 | ----------------------------------------------------------------------------- | ------------------------ | ---------- |
-| `data/sessions/<agent-group-id>/<session-id>/`                                | `/workspace`             | read-write |
-| `groups/<folder>/`                                                            | `/workspace/agent`       | read-write |
-| `groups/<folder>/container.json`, composed `CLAUDE.md`, instruction fragments | under `/workspace/agent` | read-only  |
-| `data/sessions/<agent-group-id>/.claude-shared/`                              | `/home/node/.claude`     | read-write |
+| `data/sessions/<agent-id>/<session-id>/`                                | `/workspace`             | read-write |
+| `agents/<folder>/`                                                            | `/workspace/agent`       | read-write |
+| `agents/<folder>/container.json`, composed `CLAUDE.md`, instruction fragments | under `/workspace/agent` | read-only  |
+| `data/sessions/<agent-id>/.claude-shared/`                              | `/home/node/.claude`     | read-write |
 | `container/agent-runner/src/`                                                 | `/app/src`               | read-only  |
 | `container/skills/`                                                           | `/app/skills`            | read-only  |
 | `container/CLAUDE.md`                                                         | `/app/CLAUDE.md`         | read-only  |
@@ -38,7 +38,7 @@ Docker isolation is weaker than a virtual machine. A container escape in Docker 
 
 ## 2. Extra mounts
 
-An agent group can be given additional host folders. Each one is checked against an allowlist at `~/.config/nanomika/mount-allowlist.json`.
+An agent can be given additional host folders. Each one is checked against an allowlist at `~/.config/nanomika/mount-allowlist.json`.
 
 - The file is outside the project and is never mounted, so an agent cannot change it.
 - Without the file, every extra mount is refused.
@@ -84,7 +84,7 @@ Each chat (messaging group) has a policy for senders the agent does not know:
 | `strict`                | The message is dropped and recorded as `unknown_sender_strict`. Add the sender with `ncl members add`. |
 | `public`                | Anyone in the chat is accepted                                                                         |
 
-A sender is known when they are an owner, an admin (global or for that agent group) or a member of the agent group. A wiring can also require known senders in a `public` chat (`sender_scope: known`).
+A sender is known when they are an owner, an admin (global or for that agent) or a member of the agent. A wiring can also require known senders in a `public` chat (`sender_scope: known`).
 
 A message from a chat that is not wired to any agent is never delivered to an agent. The chat is recorded and the message is dropped with reason `no_agent_wired`; the owner wires it by hand with `ncl wirings create`.
 
@@ -111,7 +111,7 @@ Files an agent sends, to a chat or to another agent, are read from the session's
 ## Not protected
 
 - **Prompt injection.** Message text, web pages and files can instruct the agent. Isolation limits the damage but does not prevent the attempt.
-- **Data in the agent's folder.** Everything in `groups/<folder>/` and in the session folder is readable and writable by that agent.
+- **Data in the agent's folder.** Everything in `agents/<folder>/` and in the session folder is readable and writable by that agent.
 - **Other processes of your OS user.** They can read `.env`, the databases and the sockets.
 - **Races in the session folder.** The host refuses symlinks in a session folder before it reads or writes there, and checks again after reading. An agent that swaps a folder for a symlink between the check and the write could still redirect that write. Node has no API that closes this gap fully.
 - **Linux.** The Linux code paths have not been tested in this release.

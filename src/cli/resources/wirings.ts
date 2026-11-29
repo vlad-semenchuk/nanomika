@@ -5,7 +5,7 @@ registerResource({
   plural: 'wirings',
   table: 'messaging_group_agents',
   description:
-    'Wiring — connects a messaging group to an agent group. Determines which agent handles messages from which chat. The same messaging group can be wired to multiple agents; the same agent can be wired to multiple messaging groups.',
+    'Wiring — connects a messaging group to an agent. Determines which agent handles messages from which chat. The same messaging group can be wired to multiple agents; the same agent can be wired to multiple messaging groups.',
   idColumn: 'id',
   columns: [
     { name: 'id', type: 'string', description: 'UUID.', generated: true },
@@ -16,9 +16,9 @@ registerResource({
       required: true,
     },
     {
-      name: 'agent_group_id',
+      name: 'agent_id',
       type: 'string',
-      description: 'The agent that handles messages. References agent_groups.id.',
+      description: 'The agent that handles messages. References agents.id.',
       required: true,
     },
     {
@@ -41,7 +41,7 @@ registerResource({
       name: 'sender_scope',
       type: 'string',
       description:
-        '"all" — any sender (subject to unknown_sender_policy). "known" — only users with a role or membership in this agent group.',
+        '"all" — any sender (subject to unknown_sender_policy). "known" — only users with a role or membership in this agent.',
       enum: ['all', 'known'],
       default: 'all',
       updatable: true,

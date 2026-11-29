@@ -20,7 +20,7 @@ import { setAccessGate, setSenderResolver, setSenderScopeGate, type AccessGateRe
 import type { InboundEvent } from '../../channels/adapter.js';
 import { log } from '../../log.js';
 import type { MessagingGroup, MessagingGroupAgent } from '../../types.js';
-import { canAccessAgentGroup } from './access.js';
+import { canAccessAgent } from './access.js';
 import { getUser, upsertUser } from './db/users.js';
 
 function extractAndUpsertUser(event: InboundEvent): string | null {
@@ -63,13 +63,13 @@ function safeParseContent(raw: string): { text?: string; sender?: string; sender
 function recordUnknownSender(
   mg: MessagingGroup,
   userId: string | null,
-  agentGroupId: string,
+  agentId: string,
   accessReason: string,
   event: InboundEvent,
 ): void {
   log.info('MESSAGE DROPPED — unknown sender', {
     messagingGroupId: mg.id,
-    agentGroupId,
+    agentId,
     userId,
     accessReason,
   });
@@ -80,29 +80,29 @@ function recordUnknownSender(
     sender_name: safeParseContent(event.message.content).sender ?? null,
     reason: 'unknown_sender_strict',
     messaging_group_id: mg.id,
-    agent_group_id: agentGroupId,
+    agent_id: agentId,
   });
 }
 
 setSenderResolver(extractAndUpsertUser);
 
-setAccessGate((event, userId, mg, agentGroupId): AccessGateResult => {
+setAccessGate((event, userId, mg, agentId): AccessGateResult => {
   // Public channels skip the access check entirely.
   if (mg.unknown_sender_policy === 'public') {
     return { allowed: true };
   }
 
   if (!userId) {
-    recordUnknownSender(mg, null, agentGroupId, 'unknown_user', event);
+    recordUnknownSender(mg, null, agentId, 'unknown_user', event);
     return { allowed: false, reason: 'unknown_user' };
   }
 
-  const decision = canAccessAgentGroup(userId, agentGroupId);
+  const decision = canAccessAgent(userId, agentId);
   if (decision.allowed) {
     return { allowed: true };
   }
 
-  recordUnknownSender(mg, userId, agentGroupId, decision.reason, event);
+  recordUnknownSender(mg, userId, agentId, decision.reason, event);
   return { allowed: false, reason: decision.reason };
 });
 
@@ -112,13 +112,13 @@ setAccessGate((event, userId, mg, agentGroupId): AccessGateResult => {
  * (explicit owner / admin / member) even on a 'public' messaging group.
  *
  * 'all' is a no-op; any sender passes. 'known' requires a userId that
- * canAccessAgentGroup accepts (owner, admin, or group member).
+ * canAccessAgent accepts (owner, admin, or agent member).
  */
 setSenderScopeGate(
   (_event: InboundEvent, userId: string | null, _mg: MessagingGroup, agent: MessagingGroupAgent): AccessGateResult => {
     if (agent.sender_scope === 'all') return { allowed: true };
     if (!userId) return { allowed: false, reason: 'unknown_user_scope' };
-    const decision = canAccessAgentGroup(userId, agent.agent_group_id);
+    const decision = canAccessAgent(userId, agent.agent_id);
     if (decision.allowed) return { allowed: true };
     return { allowed: false, reason: `sender_scope_${decision.reason}` };
   },

@@ -47,7 +47,7 @@ export function getMessagingGroupByPlatform(channelType: string, platformId: str
  * Returns `null` when no messaging_groups row exists for this channel.
  * Returns `{ mg, agentCount: 0 }` when the row exists but has no wired
  * agents. Uses the `UNIQUE(channel_type, platform_id)` index plus the
- * `UNIQUE(messaging_group_id, agent_group_id)` index for the JOIN — both
+ * `UNIQUE(messaging_group_id, agent_id)` index for the JOIN — both
  * covered by existing SQLite auto-indexes from the UNIQUE constraints.
  */
 export function getMessagingGroupWithAgentCount(
@@ -103,7 +103,7 @@ export function deleteMessagingGroup(id: string): void {
 // ── Messaging Group Agents ──
 
 /**
- * Wire a messaging group to an agent group. Also auto-creates the matching
+ * Wire a messaging group to an agent. Also auto-creates the matching
  * `agent_destinations` row so the agent can deliver to this chat as a
  * target, not just reply to the origin. Without this, routing to chats that
  * aren't the session's origin (agent-shared sessions, cross-channel sends)
@@ -118,12 +118,12 @@ export function createMessagingGroupAgent(mga: MessagingGroupAgent): void {
   getDb()
     .prepare(
       `INSERT INTO messaging_group_agents (
-         id, messaging_group_id, agent_group_id,
+         id, messaging_group_id, agent_id,
          engage_mode, engage_pattern, sender_scope, ignored_message_policy,
          session_mode, priority, created_at
        )
        VALUES (
-         @id, @messaging_group_id, @agent_group_id,
+         @id, @messaging_group_id, @agent_id,
          @engage_mode, @engage_pattern, @sender_scope, @ignored_message_policy,
          @session_mode, @priority, @created_at
        )`,
@@ -142,16 +142,16 @@ export function createMessagingGroupAgent(mga: MessagingGroupAgent): void {
   // src/modules/agent-to-agent/db/agent-destinations.ts). In practice this
   // is fine because the only real callers are one-shot admin tools
   // (the `ncl` CLI) that run in a separate process from the host. Any already-
-  // running container for `mga.agent_group_id` will keep serving the
+  // running container for `mga.agent_id` will keep serving the
   // stale projection until its next wake (idle timeout or next inbound
   // message) at which point spawnContainer's writeDestinations call
   // refreshes from central. If you call this from code that runs INSIDE
   // the host process and need the refresh to happen immediately,
-  // explicitly call the module's `writeDestinations(mga.agent_group_id,
+  // explicitly call the module's `writeDestinations(mga.agent_id,
   // <sessionId>)` afterwards.
   if (!hasTable(getDb(), 'agent_destinations')) return;
 
-  const existing = getDestinationByTarget(mga.agent_group_id, 'channel', mga.messaging_group_id);
+  const existing = getDestinationByTarget(mga.agent_id, 'channel', mga.messaging_group_id);
   if (existing) return;
 
   const mg = getMessagingGroup(mga.messaging_group_id);
@@ -160,13 +160,13 @@ export function createMessagingGroupAgent(mga: MessagingGroupAgent): void {
   const base = normalizeName(mg.name || `${mg.channel_type}-${mga.messaging_group_id.slice(0, 8)}`);
   let localName = base;
   let suffix = 2;
-  while (getDestinationByName(mga.agent_group_id, localName)) {
+  while (getDestinationByName(mga.agent_id, localName)) {
     localName = `${base}-${suffix}`;
     suffix++;
   }
 
   createDestination({
-    agent_group_id: mga.agent_group_id,
+    agent_id: mga.agent_id,
     local_name: localName,
     target_type: 'channel',
     target_id: mga.messaging_group_id,
@@ -182,11 +182,11 @@ export function getMessagingGroupAgents(messagingGroupId: string): MessagingGrou
 
 export function getMessagingGroupAgentByPair(
   messagingGroupId: string,
-  agentGroupId: string,
+  agentId: string,
 ): MessagingGroupAgent | undefined {
   return getDb()
-    .prepare('SELECT * FROM messaging_group_agents WHERE messaging_group_id = ? AND agent_group_id = ?')
-    .get(messagingGroupId, agentGroupId) as MessagingGroupAgent | undefined;
+    .prepare('SELECT * FROM messaging_group_agents WHERE messaging_group_id = ? AND agent_id = ?')
+    .get(messagingGroupId, agentId) as MessagingGroupAgent | undefined;
 }
 
 export function getMessagingGroupAgent(id: string): MessagingGroupAgent | undefined {

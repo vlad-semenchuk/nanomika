@@ -130,13 +130,13 @@ async function deliverMessage(msg, session, inDb) {
   }
 
   // Permission check: the origin chat is always allowed; any other messaging
-  // group needs an agent_destinations row for this agent group.
+  // group needs an agent_destinations row for this agent.
 
   // Channel delivery — read outbox files, then delegate to the adapter
   const platformMsgId = await deliveryAdapter.deliver(
     msg.channel_type, msg.platform_id, msg.thread_id, msg.kind, msg.content, files,
   );
-  clearOutbox(session.agent_group_id, session.id, msg.id);
+  clearOutbox(session.agent_id, session.id, msg.id);
   return platformMsgId;
 }
 ```

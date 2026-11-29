@@ -16,10 +16,10 @@ vi.mock('../container-runner.js', () => ({
   wakeContainer: (...args: unknown[]) => mockWakeContainer(...args),
 }));
 
-const mockGetSessionsByAgentGroup = vi.fn();
+const mockGetSessionsByAgent = vi.fn();
 const mockGetSession = vi.fn();
 vi.mock('../db/sessions.js', () => ({
-  getSessionsByAgentGroup: (...args: unknown[]) => mockGetSessionsByAgentGroup(...args),
+  getSessionsByAgent: (...args: unknown[]) => mockGetSessionsByAgent(...args),
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
 
@@ -28,7 +28,7 @@ vi.mock('../session-manager.js', () => ({
   writeSessionMessage: (...args: unknown[]) => mockWriteSessionMessage(...args),
 }));
 
-import { restartAgentGroupContainers } from '../container-restart.js';
+import { restartAgentContainers } from '../container-restart.js';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -36,18 +36,18 @@ beforeEach(() => {
 
 // --- Helpers ---
 
-function makeSession(id: string, agentGroupId: string, status = 'active') {
-  return { id, agent_group_id: agentGroupId, status };
+function makeSession(id: string, agentId: string, status = 'active') {
+  return { id, agent_id: agentId, status };
 }
 
 // --- Tests ---
 
-describe('restartAgentGroupContainers', () => {
+describe('restartAgentContainers', () => {
   it('skips sessions without a running container', () => {
-    mockGetSessionsByAgentGroup.mockReturnValue([makeSession('s1', 'g1'), makeSession('s2', 'g1')]);
+    mockGetSessionsByAgent.mockReturnValue([makeSession('s1', 'g1'), makeSession('s2', 'g1')]);
     mockIsContainerRunning.mockReturnValue(false);
 
-    const count = restartAgentGroupContainers('g1', 'test');
+    const count = restartAgentContainers('g1', 'test');
 
     expect(count).toBe(0);
     expect(mockKillContainer).not.toHaveBeenCalled();
@@ -55,20 +55,20 @@ describe('restartAgentGroupContainers', () => {
   });
 
   it('skips non-active sessions', () => {
-    mockGetSessionsByAgentGroup.mockReturnValue([makeSession('s1', 'g1', 'closed')]);
+    mockGetSessionsByAgent.mockReturnValue([makeSession('s1', 'g1', 'closed')]);
     mockIsContainerRunning.mockReturnValue(true);
 
-    const count = restartAgentGroupContainers('g1', 'test');
+    const count = restartAgentContainers('g1', 'test');
 
     expect(count).toBe(0);
     expect(mockKillContainer).not.toHaveBeenCalled();
   });
 
   it('kills running containers and returns count', () => {
-    mockGetSessionsByAgentGroup.mockReturnValue([makeSession('s1', 'g1'), makeSession('s2', 'g1')]);
+    mockGetSessionsByAgent.mockReturnValue([makeSession('s1', 'g1'), makeSession('s2', 'g1')]);
     mockIsContainerRunning.mockImplementation((id) => id === 's1');
 
-    const count = restartAgentGroupContainers('g1', 'test');
+    const count = restartAgentContainers('g1', 'test');
 
     expect(count).toBe(1);
     expect(mockKillContainer).toHaveBeenCalledTimes(1);
@@ -76,25 +76,25 @@ describe('restartAgentGroupContainers', () => {
   });
 
   it('does not write wake message when wakeMessage is omitted', () => {
-    mockGetSessionsByAgentGroup.mockReturnValue([makeSession('s1', 'g1')]);
+    mockGetSessionsByAgent.mockReturnValue([makeSession('s1', 'g1')]);
     mockIsContainerRunning.mockReturnValue(true);
 
-    restartAgentGroupContainers('g1', 'test');
+    restartAgentContainers('g1', 'test');
 
     expect(mockWriteSessionMessage).not.toHaveBeenCalled();
     expect(mockKillContainer).toHaveBeenCalledWith('s1', 'test', undefined);
   });
 
   it('writes on_wake message and passes onExit callback when wakeMessage is provided', () => {
-    mockGetSessionsByAgentGroup.mockReturnValue([makeSession('s1', 'g1')]);
+    mockGetSessionsByAgent.mockReturnValue([makeSession('s1', 'g1')]);
     mockIsContainerRunning.mockReturnValue(true);
 
-    restartAgentGroupContainers('g1', 'test', 'Resuming.');
+    restartAgentContainers('g1', 'test', 'Resuming.');
 
     // Should write an on-wake message
     expect(mockWriteSessionMessage).toHaveBeenCalledTimes(1);
-    const [agentGroupId, sessionId, msg] = mockWriteSessionMessage.mock.calls[0];
-    expect(agentGroupId).toBe('g1');
+    const [agentId, sessionId, msg] = mockWriteSessionMessage.mock.calls[0];
+    expect(agentId).toBe('g1');
     expect(sessionId).toBe('s1');
     expect(msg.onWake).toBe(1);
     expect(JSON.parse(msg.content).text).toBe('Resuming.');
@@ -106,12 +106,12 @@ describe('restartAgentGroupContainers', () => {
   });
 
   it('onExit callback calls wakeContainer with refreshed session', () => {
-    mockGetSessionsByAgentGroup.mockReturnValue([makeSession('s1', 'g1')]);
+    mockGetSessionsByAgent.mockReturnValue([makeSession('s1', 'g1')]);
     mockIsContainerRunning.mockReturnValue(true);
     const freshSession = makeSession('s1', 'g1');
     mockGetSession.mockReturnValue(freshSession);
 
-    restartAgentGroupContainers('g1', 'test', 'Resuming.');
+    restartAgentContainers('g1', 'test', 'Resuming.');
 
     // Simulate container exit by calling the onExit callback
     const onExit = mockKillContainer.mock.calls[0][2] as () => void;
@@ -122,11 +122,11 @@ describe('restartAgentGroupContainers', () => {
   });
 
   it('onExit callback does not wake if session no longer exists', () => {
-    mockGetSessionsByAgentGroup.mockReturnValue([makeSession('s1', 'g1')]);
+    mockGetSessionsByAgent.mockReturnValue([makeSession('s1', 'g1')]);
     mockIsContainerRunning.mockReturnValue(true);
     mockGetSession.mockReturnValue(undefined);
 
-    restartAgentGroupContainers('g1', 'test', 'Resuming.');
+    restartAgentContainers('g1', 'test', 'Resuming.');
 
     const onExit = mockKillContainer.mock.calls[0][2] as () => void;
     onExit();
@@ -135,10 +135,10 @@ describe('restartAgentGroupContainers', () => {
   });
 
   it('handles multiple running sessions with wake message', () => {
-    mockGetSessionsByAgentGroup.mockReturnValue([makeSession('s1', 'g1'), makeSession('s2', 'g1')]);
+    mockGetSessionsByAgent.mockReturnValue([makeSession('s1', 'g1'), makeSession('s2', 'g1')]);
     mockIsContainerRunning.mockReturnValue(true);
 
-    const count = restartAgentGroupContainers('g1', 'test', 'Config updated.');
+    const count = restartAgentContainers('g1', 'test', 'Config updated.');
 
     expect(count).toBe(2);
     expect(mockKillContainer).toHaveBeenCalledTimes(2);

@@ -1,6 +1,6 @@
 /**
  * Container Runner
- * Spawns agent containers with session folder + agent group folder mounts.
+ * Spawns agent containers with session folder + agent folder mounts.
  * The container runs the agent-runner which polls the session DB.
  */
 import { ChildProcess, execFileSync, spawn } from 'child_process';
@@ -27,11 +27,11 @@ import {
   stopContainer,
 } from './container-runtime.js';
 import { detectAuthMode } from './credential-proxy.js';
-import { composeGroupClaudeMd } from './claude-md-compose.js';
-import { getAgentGroup } from './db/agent-groups.js';
+import { composeAgentClaudeMd } from './claude-md-compose.js';
+import { getAgent } from './db/agents.js';
 import { getDb, hasTable } from './db/connection.js';
-import { resolveGroupFolderPath } from './group-folder.js';
-import { initGroupFilesystem } from './group-init.js';
+import { resolveAgentFolderPath } from './agent-folder.js';
+import { initAgentFilesystem } from './agent-init.js';
 import { stopTypingRefresh } from './modules/typing/index.js';
 import { log } from './log.js';
 import { validateAdditionalMounts } from './modules/mount-security/index.js';
@@ -42,7 +42,7 @@ import {
   sessionDir,
   writeSessionRouting,
 } from './session-manager.js';
-import type { AgentGroup, Session } from './types.js';
+import type { Agent, Session } from './types.js';
 
 /** Active containers tracked by session ID. */
 const activeContainers = new Map<string, { process: ChildProcess; containerName: string }>();
@@ -101,9 +101,9 @@ export function wakeContainer(session: Session): Promise<boolean> {
 }
 
 async function spawnContainer(session: Session): Promise<void> {
-  const agentGroup = getAgentGroup(session.agent_group_id);
-  if (!agentGroup) {
-    log.error('Agent group not found', { agentGroupId: session.agent_group_id });
+  const agent = getAgent(session.agent_id);
+  if (!agent) {
+    log.error('Agent not found', { agentId: session.agent_id });
     return;
   }
 
@@ -112,26 +112,26 @@ async function spawnContainer(session: Session): Promise<void> {
   // module — skip when the module isn't installed (table absent).
   if (hasTable(getDb(), 'agent_destinations')) {
     const { writeDestinations } = await import('./modules/agent-to-agent/write-destinations.js');
-    writeDestinations(agentGroup.id, session.id);
+    writeDestinations(agent.id, session.id);
   }
-  writeSessionRouting(agentGroup.id, session.id);
+  writeSessionRouting(agent.id, session.id);
 
   // Materialize container.json from DB — writes fresh file and returns
   // the config object, threaded through buildMounts
   // and buildContainerArgs so we don't re-read.
-  const containerConfig = materializeContainerJson(agentGroup.id);
+  const containerConfig = materializeContainerJson(agent.id);
 
-  const mounts = buildMounts(agentGroup, session, containerConfig);
-  const containerName = `nanomika-${agentGroup.folder}-${Date.now()}`;
+  const mounts = buildMounts(agent, session, containerConfig);
+  const containerName = `nanomika-${agent.folder}-${Date.now()}`;
   const args = await buildContainerArgs(mounts, containerName, containerConfig);
 
-  log.info('Spawning container', { sessionId: session.id, agentGroup: agentGroup.name, containerName });
+  log.info('Spawning container', { sessionId: session.id, agent: agent.name, containerName });
 
   // Clear any orphan heartbeat from a previous container instance — the
   // sweep's ceiling check treats a missing file as "fresh spawn, give grace"
   // (host-sweep.ts line 87). Without this, the stale mtime can trigger an
   // immediate kill before the new container touches the file itself.
-  fs.rmSync(heartbeatPath(agentGroup.id, session.id), { force: true });
+  fs.rmSync(heartbeatPath(agent.id, session.id), { force: true });
 
   const container = spawn(CONTAINER_RUNTIME_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -141,7 +141,7 @@ async function spawnContainer(session: Session): Promise<void> {
   // Log stderr
   container.stderr?.on('data', (data) => {
     for (const line of data.toString().trim().split('\n')) {
-      if (line) log.debug(line, { container: agentGroup.folder });
+      if (line) log.debug(line, { container: agent.folder });
     }
   });
 
@@ -192,38 +192,38 @@ interface VolumeMount {
 }
 
 function buildMounts(
-  agentGroup: AgentGroup,
+  agent: Agent,
   session: Session,
   containerConfig: import('./container-config.js').ContainerConfig,
 ): VolumeMount[] {
   const projectRoot = process.cwd();
 
-  // Per-group filesystem state lives forever after first creation. Init is
+  // Per-agent filesystem state lives forever after first creation. Init is
   // idempotent: it only writes paths that don't already exist, so this call
-  // is a no-op for groups that have spawned before.
-  initGroupFilesystem(agentGroup);
+  // is a no-op for agents that have spawned before.
+  initAgentFilesystem(agent);
 
   // Sync skill symlinks based on container.json selection before mounting.
-  const claudeDir = path.join(SESSIONS_DIR, agentGroup.id, '.claude-shared');
+  const claudeDir = path.join(SESSIONS_DIR, agent.id, '.claude-shared');
   syncSkillSymlinks(claudeDir, containerConfig);
 
   // Compose CLAUDE.md fresh every spawn from the shared base, enabled skill
   // fragments, and MCP server instructions. See `claude-md-compose.ts`.
-  composeGroupClaudeMd(agentGroup);
+  composeAgentClaudeMd(agent);
 
   const mounts: VolumeMount[] = [];
-  const sessDir = sessionDir(agentGroup.id, session.id);
-  const groupDir = resolveGroupFolderPath(agentGroup.folder);
+  const sessDir = sessionDir(agent.id, session.id);
+  const agentDir = resolveAgentFolderPath(agent.folder);
 
   // Session folder at /workspace (contains inbound.db, outbound.db, outbox/, .claude/)
   mounts.push({ hostPath: sessDir, containerPath: '/workspace', readonly: false });
 
-  // Agent group folder at /workspace/agent (RW for working files + CLAUDE.local.md)
-  mounts.push({ hostPath: groupDir, containerPath: '/workspace/agent', readonly: false });
+  // Agent folder at /workspace/agent (RW for working files + CLAUDE.local.md)
+  mounts.push({ hostPath: agentDir, containerPath: '/workspace/agent', readonly: false });
 
-  // container.json — nested RO mount on top of RW group dir so the agent
+  // container.json — nested RO mount on top of RW agent dir so the agent
   // can read its config but cannot modify it.
-  const containerJsonPath = path.join(groupDir, 'container.json');
+  const containerJsonPath = path.join(agentDir, 'container.json');
   if (fs.existsSync(containerJsonPath)) {
     mounts.push({ hostPath: containerJsonPath, containerPath: '/workspace/agent/container.json', readonly: true });
   }
@@ -231,31 +231,31 @@ function buildMounts(
   // Composer-managed CLAUDE.md artifacts — nested RO mounts. These are
   // regenerated from the shared base + fragments on every spawn; any
   // agent-side writes would be clobbered, so enforce read-only. Only
-  // CLAUDE.local.md (per-group memory) remains RW via the group-dir mount.
+  // CLAUDE.local.md (per-agent memory) remains RW via the agent-dir mount.
   // `.claude-shared.md` is a symlink whose target (`/app/CLAUDE.md`) is
   // already RO-mounted, so writes through it fail regardless — no need for
   // a nested mount there.
-  const composedClaudeMd = path.join(groupDir, 'CLAUDE.md');
+  const composedClaudeMd = path.join(agentDir, 'CLAUDE.md');
   if (fs.existsSync(composedClaudeMd)) {
     mounts.push({ hostPath: composedClaudeMd, containerPath: '/workspace/agent/CLAUDE.md', readonly: true });
   }
-  const fragmentsDir = path.join(groupDir, '.claude-fragments');
+  const fragmentsDir = path.join(agentDir, '.claude-fragments');
   if (fs.existsSync(fragmentsDir)) {
     mounts.push({ hostPath: fragmentsDir, containerPath: '/workspace/agent/.claude-fragments', readonly: true });
   }
 
   // Shared CLAUDE.md — read-only, imported by the composed entry point via
-  // the `.claude-shared.md` symlink inside the group dir.
+  // the `.claude-shared.md` symlink inside the agent dir.
   const sharedClaudeMd = path.join(process.cwd(), 'container', 'CLAUDE.md');
   if (fs.existsSync(sharedClaudeMd)) {
     mounts.push({ hostPath: sharedClaudeMd, containerPath: '/app/CLAUDE.md', readonly: true });
   }
 
-  // Per-group .claude-shared at /home/node/.claude (Claude state, settings,
+  // Per-agent .claude-shared at /home/node/.claude (Claude state, settings,
   // skill symlinks)
   mounts.push({ hostPath: claudeDir, containerPath: '/home/node/.claude', readonly: false });
 
-  // Shared agent-runner source — read-only, same code for all groups.
+  // Shared agent-runner source — read-only, same code for all agents.
   const agentRunnerSrc = path.join(projectRoot, 'container', 'agent-runner', 'src');
   mounts.push({ hostPath: agentRunnerSrc, containerPath: '/app/src', readonly: true });
 
@@ -267,7 +267,7 @@ function buildMounts(
 
   // Additional mounts from container config
   if (containerConfig.additionalMounts && containerConfig.additionalMounts.length > 0) {
-    const validated = validateAdditionalMounts(containerConfig.additionalMounts, agentGroup.name);
+    const validated = validateAdditionalMounts(containerConfig.additionalMounts, agent.name);
     mounts.push(...validated);
   }
 
@@ -389,11 +389,11 @@ async function buildContainerArgs(
   }
 
   // tini as PID 1 reaps Chromium zombies and forwards SIGTERM to bun, so
-  // in-flight outbound.db writes finish. Stated here so a per-group image or
+  // in-flight outbound.db writes finish. Stated here so a per-agent image or
   // a CONTAINER_IMAGE override with another entrypoint still runs the same way.
   args.push('--entrypoint', '/usr/bin/tini');
 
-  // Use per-agent-group image if one has been built, otherwise base image
+  // Use per-agent image if one has been built, otherwise base image
   const imageTag = containerConfig.imageTag || CONTAINER_IMAGE;
   args.push(imageTag);
 
@@ -402,17 +402,17 @@ async function buildContainerArgs(
   return args;
 }
 
-/** Build a per-agent-group Docker image with custom packages. */
-export async function buildAgentGroupImage(agentGroupId: string): Promise<void> {
-  const agentGroup = getAgentGroup(agentGroupId);
-  if (!agentGroup) throw new Error('Agent group not found');
+/** Build a per-agent Docker image with custom packages. */
+export async function buildAgentImage(agentId: string): Promise<void> {
+  const agent = getAgent(agentId);
+  if (!agent) throw new Error('Agent not found');
 
-  const configRow = getContainerConfig(agentGroup.id);
+  const configRow = getContainerConfig(agent.id);
   if (!configRow) throw new Error('Container config not found');
   const aptPackages = JSON.parse(configRow.packages_apt) as string[];
   const npmPackages = JSON.parse(configRow.packages_npm) as string[];
   if (aptPackages.length === 0 && npmPackages.length === 0) {
-    throw new Error('No packages to install. Add one with `ncl groups config add-package` first.');
+    throw new Error('No packages to install. Add one with `ncl agents config add-package` first.');
   }
   for (const p of aptPackages) assertValidPackage('apt', p);
   for (const p of npmPackages) assertValidPackage('npm', p);
@@ -431,9 +431,9 @@ export async function buildAgentGroupImage(agentGroupId: string): Promise<void> 
   }
   dockerfile += 'USER node\n';
 
-  const imageTag = `${CONTAINER_IMAGE_BASE}:${agentGroupId}`;
+  const imageTag = `${CONTAINER_IMAGE_BASE}:${agentId}`;
 
-  log.info('Building per-agent-group image', { agentGroupId, imageTag, apt: aptPackages, npm: npmPackages });
+  log.info('Building per-agent image', { agentId, imageTag, apt: aptPackages, npm: npmPackages });
 
   // Build from an empty temporary context so nothing on the host is sent to the build.
   const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nanomika-build-'));
@@ -445,7 +445,7 @@ export async function buildAgentGroupImage(agentGroupId: string): Promise<void> 
   }
 
   // Store the image tag in the DB
-  updateContainerConfigScalars(agentGroup.id, { image_tag: imageTag });
+  updateContainerConfigScalars(agent.id, { image_tag: imageTag });
 
-  log.info('Per-agent-group image built', { agentGroupId, imageTag });
+  log.info('Per-agent image built', { agentId, imageTag });
 }

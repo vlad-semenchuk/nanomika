@@ -2,7 +2,7 @@
  * Resource barrel — imports each resource module for its side-effect
  * `registerResource(...)` call.
  */
-import './groups.js';
+import './agents.js';
 import './messaging-groups.js';
 import './wirings.js';
 import './users.js';

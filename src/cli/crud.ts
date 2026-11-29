@@ -44,9 +44,9 @@ export interface CustomOperation {
 }
 
 export interface ResourceDef {
-  /** Singular name: 'group'. */
+  /** Singular name: 'agent'. */
   name: string;
-  /** Plural name: 'groups'. Used in command names. */
+  /** Plural name: 'agents'. Used in command names. */
   plural: string;
   /** DB table name. */
   table: string;

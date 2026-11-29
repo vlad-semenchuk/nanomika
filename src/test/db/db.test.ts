@@ -4,12 +4,12 @@ import {
   initTestDb,
   closeDb,
   runMigrations,
-  createAgentGroup,
-  getAgentGroup,
-  getAgentGroupByFolder,
-  getAllAgentGroups,
-  updateAgentGroup,
-  deleteAgentGroup,
+  createAgent,
+  getAgent,
+  getAgentByFolder,
+  getAllAgents,
+  updateAgent,
+  deleteAgent,
   createMessagingGroup,
   getMessagingGroup,
   getMessagingGroupByPlatform,
@@ -23,7 +23,7 @@ import {
   createSession,
   getSession,
   findSession,
-  getSessionsByAgentGroup,
+  getSessionsByAgent,
   getActiveSessions,
   getRunningSessions,
   updateSession,
@@ -54,9 +54,9 @@ describe('migrations', () => {
   });
 });
 
-// ── Agent Groups ──
+// ── Agents ──
 
-describe('agent groups', () => {
+describe('agents', () => {
   const ag = () => ({
     id: 'ag-1',
     name: 'Test Agent',
@@ -65,41 +65,41 @@ describe('agent groups', () => {
   });
 
   it('should create and retrieve', () => {
-    createAgentGroup(ag());
-    const result = getAgentGroup('ag-1');
+    createAgent(ag());
+    const result = getAgent('ag-1');
     expect(result).toBeDefined();
     expect(result!.name).toBe('Test Agent');
     expect(result!.folder).toBe('test-agent');
   });
 
   it('should find by folder', () => {
-    createAgentGroup(ag());
-    const result = getAgentGroupByFolder('test-agent');
+    createAgent(ag());
+    const result = getAgentByFolder('test-agent');
     expect(result).toBeDefined();
     expect(result!.id).toBe('ag-1');
   });
 
   it('should list all', () => {
-    createAgentGroup(ag());
-    createAgentGroup({ ...ag(), id: 'ag-2', name: 'Another', folder: 'another' });
-    expect(getAllAgentGroups()).toHaveLength(2);
+    createAgent(ag());
+    createAgent({ ...ag(), id: 'ag-2', name: 'Another', folder: 'another' });
+    expect(getAllAgents()).toHaveLength(2);
   });
 
   it('should update', () => {
-    createAgentGroup(ag());
-    updateAgentGroup('ag-1', { name: 'Updated' });
-    expect(getAgentGroup('ag-1')!.name).toBe('Updated');
+    createAgent(ag());
+    updateAgent('ag-1', { name: 'Updated' });
+    expect(getAgent('ag-1')!.name).toBe('Updated');
   });
 
   it('should delete', () => {
-    createAgentGroup(ag());
-    deleteAgentGroup('ag-1');
-    expect(getAgentGroup('ag-1')).toBeUndefined();
+    createAgent(ag());
+    deleteAgent('ag-1');
+    expect(getAgent('ag-1')).toBeUndefined();
   });
 
   it('should enforce unique folder', () => {
-    createAgentGroup(ag());
-    expect(() => createAgentGroup({ ...ag(), id: 'ag-dup' })).toThrow();
+    createAgent(ag());
+    expect(() => createAgent({ ...ag(), id: 'ag-dup' })).toThrow();
   });
 });
 
@@ -152,7 +152,7 @@ describe('messaging groups', () => {
 
 describe('messaging group agents', () => {
   beforeEach(() => {
-    createAgentGroup({
+    createAgent({
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',
@@ -172,7 +172,7 @@ describe('messaging group agents', () => {
   const mga = () => ({
     id: 'mga-1',
     messaging_group_id: 'mg-1',
-    agent_group_id: 'ag-1',
+    agent_id: 'ag-1',
     engage_mode: 'pattern' as const,
     engage_pattern: '.',
     sender_scope: 'all' as const,
@@ -186,24 +186,24 @@ describe('messaging group agents', () => {
     createMessagingGroupAgent(mga());
     const results = getMessagingGroupAgents('mg-1');
     expect(results).toHaveLength(1);
-    expect(results[0].agent_group_id).toBe('ag-1');
+    expect(results[0].agent_id).toBe('ag-1');
   });
 
   it('should order by priority descending', () => {
     createMessagingGroupAgent(mga());
-    createAgentGroup({
+    createAgent({
       id: 'ag-2',
       name: 'Agent2',
       folder: 'agent2',
       created_at: now(),
     });
-    createMessagingGroupAgent({ ...mga(), id: 'mga-2', agent_group_id: 'ag-2', priority: 10 });
+    createMessagingGroupAgent({ ...mga(), id: 'mga-2', agent_id: 'ag-2', priority: 10 });
     const results = getMessagingGroupAgents('mg-1');
-    expect(results[0].agent_group_id).toBe('ag-2');
-    expect(results[1].agent_group_id).toBe('ag-1');
+    expect(results[0].agent_id).toBe('ag-2');
+    expect(results[1].agent_id).toBe('ag-1');
   });
 
-  it('should enforce unique messaging_group + agent_group', () => {
+  it('should enforce unique messaging_group + agent', () => {
     createMessagingGroupAgent(mga());
     expect(() => createMessagingGroupAgent({ ...mga(), id: 'mga-dup' })).toThrow();
   });
@@ -220,8 +220,8 @@ describe('messaging group agents', () => {
     expect(getMessagingGroupAgents('mg-1')).toHaveLength(0);
   });
 
-  it('should enforce foreign key on agent_group_id', () => {
-    expect(() => createMessagingGroupAgent({ ...mga(), agent_group_id: 'nonexistent' })).toThrow();
+  it('should enforce foreign key on agent_id', () => {
+    expect(() => createMessagingGroupAgent({ ...mga(), agent_id: 'nonexistent' })).toThrow();
   });
 
   it('auto-creates an agent_destinations row for the wiring', async () => {
@@ -246,7 +246,7 @@ describe('messaging group agents', () => {
     expect(getDestinations('ag-1')).toHaveLength(1);
   });
 
-  it('breaks local_name collisions within an agent group', async () => {
+  it('breaks local_name collisions within an agent', async () => {
     const { getDestinations } = await import('../../modules/agent-to-agent/db/agent-destinations.js');
     // Two messaging groups with the same `name` wired to the same agent
     // should get distinct local_names (gen, gen-2).
@@ -273,7 +273,7 @@ describe('messaging group agents', () => {
 
 describe('sessions', () => {
   beforeEach(() => {
-    createAgentGroup({
+    createAgent({
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',
@@ -292,7 +292,7 @@ describe('sessions', () => {
 
   const sess = () => ({
     id: 'sess-1',
-    agent_group_id: 'ag-1',
+    agent_id: 'ag-1',
     messaging_group_id: 'mg-1',
     thread_id: null,
     status: 'active' as const,
@@ -305,7 +305,7 @@ describe('sessions', () => {
     createSession(sess());
     const result = getSession('sess-1');
     expect(result).toBeDefined();
-    expect(result!.agent_group_id).toBe('ag-1');
+    expect(result!.agent_id).toBe('ag-1');
   });
 
   it('should find by messaging group (shared, no thread)', () => {
@@ -327,10 +327,10 @@ describe('sessions', () => {
     expect(findSession('mg-1', null)).toBeUndefined();
   });
 
-  it('should list by agent group', () => {
+  it('should list by agent', () => {
     createSession(sess());
     createSession({ ...sess(), id: 'sess-2', thread_id: 'thread-1' });
-    expect(getSessionsByAgentGroup('ag-1')).toHaveLength(2);
+    expect(getSessionsByAgent('ag-1')).toHaveLength(2);
   });
 
   it('should list active sessions', () => {

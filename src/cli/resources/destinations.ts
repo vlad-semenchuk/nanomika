@@ -1,5 +1,5 @@
 import { getDb, hasTable } from '../../db/connection.js';
-import { getSessionsByAgentGroup } from '../../db/sessions.js';
+import { getSessionsByAgent } from '../../db/sessions.js';
 import { log } from '../../log.js';
 import { registerResource } from '../crud.js';
 
@@ -15,14 +15,14 @@ import { registerResource } from '../crud.js';
  * See the destination-projection invariant in
  * src/modules/agent-to-agent/db/agent-destinations.ts.
  */
-async function projectDestinationsToSessions(agentGroupId: string): Promise<void> {
+async function projectDestinationsToSessions(agentId: string): Promise<void> {
   if (!hasTable(getDb(), 'agent_destinations')) return;
   const { writeDestinations } = await import('../../modules/agent-to-agent/write-destinations.js');
-  for (const session of getSessionsByAgentGroup(agentGroupId)) {
+  for (const session of getSessionsByAgent(agentId)) {
     try {
-      writeDestinations(agentGroupId, session.id);
+      writeDestinations(agentId, session.id);
     } catch (err) {
-      log.warn('Failed to project destinations to session inbound.db', { agentGroupId, sessionId: session.id, err });
+      log.warn('Failed to project destinations to session inbound.db', { agentId, sessionId: session.id, err });
     }
   }
 }
@@ -33,12 +33,12 @@ registerResource({
   table: 'agent_destinations',
   description:
     'Agent destination — per-agent routing entry and ACL. Each row authorizes an agent to send messages to a target (channel or another agent) and assigns a local name the agent uses to address it. Names are scoped to the source agent — two agents can have different local names for the same target. Created automatically when wiring channels or when agents create child agents.',
-  idColumn: 'agent_group_id',
+  idColumn: 'agent_id',
   columns: [
     {
-      name: 'agent_group_id',
+      name: 'agent_id',
       type: 'string',
-      description: 'The agent that owns this destination. References agent_groups.id.',
+      description: 'The agent that owns this destination. References agents.id.',
     },
     {
       name: 'local_name',
@@ -55,7 +55,7 @@ registerResource({
     {
       name: 'target_id',
       type: 'string',
-      description: "The target's ID — messaging_groups.id for channels, agent_groups.id for agents.",
+      description: "The target's ID — messaging_groups.id for channels, agents.id for agents.",
     },
     { name: 'created_at', type: 'string', description: 'Auto-set.' },
   ],
@@ -63,13 +63,13 @@ registerResource({
   customOperations: {
     add: {
       access: 'open',
-      description: 'Add a destination for an agent. Use --agent-group-id, --local-name, --target-type, --target-id.',
+      description: 'Add a destination for an agent. Use --agent-id, --local-name, --target-type, --target-id.',
       handler: async (args) => {
-        const agentGroupId = args.agent_group_id as string;
+        const agentId = args.agent_id as string;
         const localName = args.local_name as string;
         const targetType = args.target_type as string;
         const targetId = args.target_id as string;
-        if (!agentGroupId) throw new Error('--agent-group-id is required');
+        if (!agentId) throw new Error('--agent-id is required');
         if (!localName) throw new Error('--local-name is required');
         if (!targetType || !['channel', 'agent'].includes(targetType)) {
           throw new Error('--target-type must be channel or agent');
@@ -77,28 +77,28 @@ registerResource({
         if (!targetId) throw new Error('--target-id is required');
         getDb()
           .prepare(
-            `INSERT INTO agent_destinations (agent_group_id, local_name, target_type, target_id, created_at)
+            `INSERT INTO agent_destinations (agent_id, local_name, target_type, target_id, created_at)
              VALUES (?, ?, ?, ?, datetime('now'))`,
           )
-          .run(agentGroupId, localName, targetType, targetId);
-        await projectDestinationsToSessions(agentGroupId);
-        return { agent_group_id: agentGroupId, local_name: localName, target_type: targetType, target_id: targetId };
+          .run(agentId, localName, targetType, targetId);
+        await projectDestinationsToSessions(agentId);
+        return { agent_id: agentId, local_name: localName, target_type: targetType, target_id: targetId };
       },
     },
     remove: {
       access: 'open',
-      description: 'Remove a destination from an agent. Use --agent-group-id and --local-name.',
+      description: 'Remove a destination from an agent. Use --agent-id and --local-name.',
       handler: async (args) => {
-        const agentGroupId = args.agent_group_id as string;
+        const agentId = args.agent_id as string;
         const localName = args.local_name as string;
-        if (!agentGroupId) throw new Error('--agent-group-id is required');
+        if (!agentId) throw new Error('--agent-id is required');
         if (!localName) throw new Error('--local-name is required');
         const result = getDb()
-          .prepare('DELETE FROM agent_destinations WHERE agent_group_id = ? AND local_name = ?')
-          .run(agentGroupId, localName);
+          .prepare('DELETE FROM agent_destinations WHERE agent_id = ? AND local_name = ?')
+          .run(agentId, localName);
         if (result.changes === 0) throw new Error('destination not found');
-        await projectDestinationsToSessions(agentGroupId);
-        return { removed: { agent_group_id: agentGroupId, local_name: localName } };
+        await projectDestinationsToSessions(agentId);
+        return { removed: { agent_id: agentId, local_name: localName } };
       },
     },
   },

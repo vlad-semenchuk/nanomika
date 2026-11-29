@@ -41,7 +41,7 @@ Keep the checkout path short, for example `~/nanomika`. The host listens on Unix
 
 When the database has no agents, the host creates:
 
-- an agent named `Andy` (set `ASSISTANT_NAME` in `.env` before the first start to change it), with its folder at `groups/main/`
+- an agent named `Andy` (set `ASSISTANT_NAME` in `.env` before the first start to change it), with its folder at `agents/main/`
 - the user `cli:local`, your terminal, with the owner role
 - the wiring between your terminal and that agent
 
@@ -56,7 +56,7 @@ pnpm run chat               # interactive chat (piped: print what arrived while 
 
 `pnpm run chat <message>` exits two seconds after the reply. With no arguments in a terminal it opens an interactive chat (Ctrl-D or `/exit` to quit). Anything the agent sends later (a scheduled task's output, a slow follow-up) is kept by the host and printed as `[earlier]` the next time you run `pnpm run chat`. This backlog is in memory, so it does not survive a host restart.
 
-To change how the agent behaves, edit `groups/main/CLAUDE.local.md`. It is loaded into every session of that agent.
+To change how the agent behaves, edit `agents/main/CLAUDE.local.md`. It is loaded into every session of that agent.
 
 ## Admin CLI: `ncl`
 
@@ -64,9 +64,9 @@ To change how the agent behaves, edit `groups/main/CLAUDE.local.md`. It is loade
 
 ```bash
 pnpm run ncl help
-pnpm run ncl groups list
+pnpm run ncl agents list
 pnpm run ncl wirings list
-pnpm run ncl groups config get --id <agent-group-id>
+pnpm run ncl agents config get --id <agent-id>
 ```
 
 To call it as plain `ncl` from any directory, link the launcher into your `PATH`:
@@ -99,7 +99,7 @@ Every resource explains itself with `ncl <resource> help`. The resources are `gr
 ```
 
 - A channel adapter receives a message and hands it to the router.
-- The router finds the chat (a _messaging group_), the agent wired to it (an _agent group_) and the _session_, writes the message to that session's `inbound.db`, and starts the container if it is not running.
+- The router finds the chat (a _messaging group_), the _agent_ wired to it and the _session_, writes the message to that session's `inbound.db`, and starts the container if it is not running.
 - The agent-runner in the container polls `inbound.db`, runs Claude, and writes replies to `outbound.db`.
 - The host polls `outbound.db` and delivers replies through the same adapter.
 
@@ -116,7 +116,7 @@ Each of the two session files has exactly one writer, and they are the only link
 | `src/cli/`                | The `ncl` admin CLI                                                                            |
 | `src/db/`                 | Central database and migrations                                                                |
 | `container/agent-runner/` | The code that runs inside the container                                                        |
-| `groups/<folder>/`        | Per-agent files (instructions, skills). Not committed.                                         |
+| `agents/<folder>/`        | Per-agent files (instructions, skills). Not committed.                                         |
 | `data/`                   | Databases, sockets and session files. Not committed.                                           |
 
 ## Adding a channel
@@ -138,7 +138,7 @@ Secrets and a few settings live in `.env`. See [.env.example](.env.example) for 
 
 A few settings are read from the process environment instead, for example `LOG_LEVEL=debug pnpm start`.
 
-Per-agent settings (model, effort, extra packages, MCP servers) are in the database: see `pnpm run ncl groups help`.
+Per-agent settings (model, effort, extra packages, MCP servers) are in the database: see `pnpm run ncl agents help`.
 
 ### Giving an agent access to host folders
 

@@ -139,12 +139,12 @@ describe('channel + router integration', () => {
     if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
     fs.mkdirSync(TEST_DIR, { recursive: true });
 
-    const { initTestDb, runMigrations, createAgentGroup, createMessagingGroup, createMessagingGroupAgent } =
+    const { initTestDb, runMigrations, createAgent, createMessagingGroup, createMessagingGroupAgent } =
       await import('../../db/index.js');
     const db = initTestDb();
     runMigrations(db);
 
-    createAgentGroup({
+    createAgent({
       id: 'ag-1',
       name: 'Test Agent',
       folder: 'test-agent',
@@ -162,7 +162,7 @@ describe('channel + router integration', () => {
     createMessagingGroupAgent({
       id: 'mga-1',
       messaging_group_id: 'mg-1',
-      agent_group_id: 'ag-1',
+      agent_id: 'ag-1',
       engage_mode: 'pattern',
       engage_pattern: '.',
       sender_scope: 'all',

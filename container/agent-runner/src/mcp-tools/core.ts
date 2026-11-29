@@ -89,7 +89,7 @@ function resolveRouting(
       resolvedName: to,
     };
   }
-  return { channel_type: 'agent', platform_id: dest.agentGroupId!, thread_id: null, resolvedName: to };
+  return { channel_type: 'agent', platform_id: dest.agentId!, thread_id: null, resolvedName: to };
 }
 
 export const sendMessage: McpToolDefinition = {

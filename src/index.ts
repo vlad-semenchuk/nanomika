@@ -86,7 +86,7 @@ async function main(): Promise<void> {
   log.info('Central DB ready', { path: CENTRAL_DB_PATH });
 
   // 1b. First start: create the first agent and wire it to the local CLI
-  // when the DB has no agent groups. No-op afterwards.
+  // when the DB has no agents. No-op afterwards.
   bootstrapFirstAgent();
 
   // 2. Container runtime: reap this install's orphans from a previous run

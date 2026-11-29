@@ -4,8 +4,8 @@ import { getDb } from './connection.js';
 const SCALAR_COLUMNS = new Set(['model', 'effort', 'image_tag', 'assistant_name', 'max_messages_per_prompt']);
 const JSON_COLUMNS = new Set(['skills', 'mcp_servers', 'packages_apt', 'packages_npm', 'additional_mounts']);
 
-export function getContainerConfig(agentGroupId: string): ContainerConfigRow | undefined {
-  return getDb().prepare('SELECT * FROM container_configs WHERE agent_group_id = ?').get(agentGroupId) as
+export function getContainerConfig(agentId: string): ContainerConfigRow | undefined {
+  return getDb().prepare('SELECT * FROM container_configs WHERE agent_id = ?').get(agentId) as
     ContainerConfigRow | undefined;
 }
 
@@ -18,11 +18,11 @@ export function createContainerConfig(config: ContainerConfigRow): void {
   getDb()
     .prepare(
       `INSERT INTO container_configs (
-        agent_group_id, model, effort, image_tag, assistant_name,
+        agent_id, model, effort, image_tag, assistant_name,
         max_messages_per_prompt, skills, mcp_servers, packages_apt, packages_npm,
         additional_mounts, updated_at
       ) VALUES (
-        @agent_group_id, @model, @effort, @image_tag, @assistant_name,
+        @agent_id, @model, @effort, @image_tag, @assistant_name,
         @max_messages_per_prompt, @skills, @mcp_servers, @packages_apt, @packages_npm,
         @additional_mounts, @updated_at
       )`,
@@ -31,24 +31,24 @@ export function createContainerConfig(config: ContainerConfigRow): void {
 }
 
 /** Create an empty config row with sensible defaults. Idempotent — no-ops if row exists. */
-export function ensureContainerConfig(agentGroupId: string): void {
+export function ensureContainerConfig(agentId: string): void {
   getDb()
     .prepare(
-      `INSERT OR IGNORE INTO container_configs (agent_group_id, updated_at)
+      `INSERT OR IGNORE INTO container_configs (agent_id, updated_at)
        VALUES (?, ?)`,
     )
-    .run(agentGroupId, new Date().toISOString());
+    .run(agentId, new Date().toISOString());
 }
 
 /** Update scalar fields on a config row. Only touches fields present in `updates`. */
 export function updateContainerConfigScalars(
-  agentGroupId: string,
+  agentId: string,
   updates: Partial<
     Pick<ContainerConfigRow, 'model' | 'effort' | 'image_tag' | 'assistant_name' | 'max_messages_per_prompt'>
   >,
 ): void {
   const fields: string[] = [];
-  const values: Record<string, unknown> = { agent_group_id: agentGroupId };
+  const values: Record<string, unknown> = { agent_id: agentId };
 
   for (const [key, value] of Object.entries(updates)) {
     if (value !== undefined) {
@@ -63,23 +63,23 @@ export function updateContainerConfigScalars(
   values.updated_at = new Date().toISOString();
 
   getDb()
-    .prepare(`UPDATE container_configs SET ${fields.join(', ')} WHERE agent_group_id = @agent_group_id`)
+    .prepare(`UPDATE container_configs SET ${fields.join(', ')} WHERE agent_id = @agent_id`)
     .run(values);
 }
 
 /** Overwrite a JSON column wholesale. Used for skills, mcp_servers, packages_*, additional_mounts. */
 export function updateContainerConfigJson(
-  agentGroupId: string,
+  agentId: string,
   column: 'skills' | 'mcp_servers' | 'packages_apt' | 'packages_npm' | 'additional_mounts',
   value: unknown,
 ): void {
   if (!JSON_COLUMNS.has(column)) throw new Error(`Invalid JSON column: ${column}`);
   const now = new Date().toISOString();
   getDb()
-    .prepare(`UPDATE container_configs SET ${column} = ?, updated_at = ? WHERE agent_group_id = ?`)
-    .run(JSON.stringify(value), now, agentGroupId);
+    .prepare(`UPDATE container_configs SET ${column} = ?, updated_at = ? WHERE agent_id = ?`)
+    .run(JSON.stringify(value), now, agentId);
 }
 
-export function deleteContainerConfig(agentGroupId: string): void {
-  getDb().prepare('DELETE FROM container_configs WHERE agent_group_id = ?').run(agentGroupId);
+export function deleteContainerConfig(agentId: string): void {
+  getDb().prepare('DELETE FROM container_configs WHERE agent_id = ?').run(agentId);
 }

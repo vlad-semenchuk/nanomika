@@ -72,7 +72,7 @@ export interface InboundMessage {
    * an adapter sets it true from the platform's own mention / DM events. Use this
    * in the router instead of agent-name regex matching, which breaks on
    * platforms where the mention text is the bot's platform username rather
-   * than the agent_group display name (e.g. `@Andy`).
+   * than the agent display name (e.g. `@Andy`).
    *
    * Adapters that don't set it leave it undefined, which the router treats
    * as "not a mention": a chat the host has not seen stays ignored, and

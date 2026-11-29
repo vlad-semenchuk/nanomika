@@ -7,13 +7,13 @@ export function recordDroppedMessage(msg: {
   sender_name: string | null;
   reason: string;
   messaging_group_id: string | null;
-  agent_group_id: string | null;
+  agent_id: string | null;
 }): void {
   const now = new Date().toISOString();
   getDb()
     .prepare(
-      `INSERT INTO unregistered_senders (channel_type, platform_id, user_id, sender_name, reason, messaging_group_id, agent_group_id, message_count, first_seen, last_seen)
-       VALUES (@channel_type, @platform_id, @user_id, @sender_name, @reason, @messaging_group_id, @agent_group_id, 1, @now, @now)
+      `INSERT INTO unregistered_senders (channel_type, platform_id, user_id, sender_name, reason, messaging_group_id, agent_id, message_count, first_seen, last_seen)
+       VALUES (@channel_type, @platform_id, @user_id, @sender_name, @reason, @messaging_group_id, @agent_id, 1, @now, @now)
        ON CONFLICT (channel_type, platform_id) DO UPDATE SET
          user_id = COALESCE(excluded.user_id, unregistered_senders.user_id),
          sender_name = COALESCE(excluded.sender_name, unregistered_senders.sender_name),

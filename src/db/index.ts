@@ -1,13 +1,6 @@
 export { initDb, initTestDb, getDb, closeDb } from './connection.js';
 export { runMigrations } from './migrations/index.js';
-export {
-  createAgentGroup,
-  getAgentGroup,
-  getAgentGroupByFolder,
-  getAllAgentGroups,
-  updateAgentGroup,
-  deleteAgentGroup,
-} from './agent-groups.js';
+export { createAgent, getAgent, getAgentByFolder, getAllAgents, updateAgent, deleteAgent } from './agents.js';
 export {
   createMessagingGroup,
   getMessagingGroup,
@@ -27,8 +20,8 @@ export {
   createSession,
   getSession,
   findSession,
-  findSessionByAgentGroup,
-  getSessionsByAgentGroup,
+  findSessionByAgent,
+  getSessionsByAgent,
   getActiveSessions,
   getRunningSessions,
   updateSession,

@@ -244,7 +244,7 @@ Every prompt starts with a timezone header:
 
 The agent's final text must wrap deliverable content in `<message to="name">...</message>` blocks; `name` is a destination from the `destinations` table in `inbound.db` (written by the host on every wake). Text outside these blocks, and `<internal>...</internal>`, is scratchpad: logged, not sent. If a result has text but no `<message>` blocks, the runner pushes a one-time `<system>` reminder into the query asking the agent to re-send with correct wrapping.
 
-For each block the runner writes a `messages_out` row with `kind: 'chat'`. For a channel destination it uses the destination's `channel_type` / `platform_id`; for an agent destination `channel_type: 'agent'` and `platform_id: <agent group id>`. `thread_id` and `in_reply_to` come from the most recent inbound message from that same channel and platform.
+For each block the runner writes a `messages_out` row with `kind: 'chat'`. For a channel destination it uses the destination's `channel_type` / `platform_id`; for an agent destination `channel_type: 'agent'` and `platform_id: <agent id>`. `thread_id` and `in_reply_to` come from the most recent inbound message from that same channel and platform.
 
 The batch's routing context (`extractRouting()`, taken from the first message) is:
 
@@ -330,7 +330,7 @@ Each writes a `kind: 'system'` row (`action: 'cancel_task'` etc.); the host appl
 
 #### create_agent
 
-Write a `kind: 'system'` row with `action: 'create_agent'`, `name` and `instructions`. The host's agent-to-agent module (`src/modules/agent-to-agent/create-agent.ts`) creates the agent group and its folder, wires destinations in both directions, refreshes the parent's destinations, and notifies the parent with a chat message when done.
+Write a `kind: 'system'` row with `action: 'create_agent'`, `name` and `instructions`. The host's agent-to-agent module (`src/modules/agent-to-agent/create-agent.ts`) creates the agent and its folder, wires destinations in both directions, refreshes the parent's destinations, and notifies the parent with a chat message when done.
 
 ### Media Handling
 
@@ -367,7 +367,7 @@ The Claude provider archives conversation transcripts via the PreCompact hook, a
 
 Archive location: `/workspace/agent/conversations/{date}-{summary}.md` (overridable with `NANOMIKA_CONVERSATIONS_DIR`).
 
-Separately, `compact-instructions.ts` prints compaction instructions (preserve message XML and destination names) for a PreCompact command hook configured in the group's Claude settings.
+Separately, `compact-instructions.ts` prints compaction instructions (preserve message XML and destination names) for a PreCompact command hook configured in the agent's Claude settings.
 
 ### Session Resume
 
@@ -383,12 +383,12 @@ Because `outbound.db` lives in the session folder on the host, the continuation 
 
 `index.ts` reads its configuration from:
 
-- **`/workspace/agent/container.json`** (read-only mount, written by the host from the group's `container_configs` row): `assistantName`, `maxMessagesPerPrompt`, `mcpServers`, `model`, `effort`. Loaded by `config.ts`.
+- **`/workspace/agent/container.json`** (read-only mount, written by the host from the agent's `container_configs` row): `assistantName`, `maxMessagesPerPrompt`, `mcpServers`, `model`, `effort`. Loaded by `config.ts`.
 - **Environment:** only variables read by code NanoMika doesn't own: `TZ`, `ANTHROPIC_BASE_URL` (pointing at the host credential proxy) with a placeholder `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`. The real credential never enters the container.
-- **Fixed mount paths:** `/workspace/inbound.db`, `/workspace/outbound.db`, `/workspace/outbox/`, `/workspace/agent/` (agent group folder), `/app/src/` (agent-runner source, RO), `/app/skills/` (container skills, RO), `/app/CLAUDE.md` (shared base instructions, RO), `/home/node/.claude/` (per-group Claude state). Optional extra mounts appear under `/workspace/extra/*`.
+- **Fixed mount paths:** `/workspace/inbound.db`, `/workspace/outbound.db`, `/workspace/outbox/`, `/workspace/agent/` (agent folder), `/app/src/` (agent-runner source, RO), `/app/skills/` (container skills, RO), `/app/CLAUDE.md` (shared base instructions, RO), `/home/node/.claude/` (per-agent Claude state). Optional extra mounts appear under `/workspace/extra/*`.
 
 Startup steps:
-1. Build the system-prompt addendum (`buildSystemPromptAddendum()` in `destinations.ts`): agent name plus the live destinations list. Everything else is loaded by Claude Code from `/workspace/agent/CLAUDE.md`, which the host composes on every spawn from `/app/CLAUDE.md`, skill fragments and MCP-tool instruction fragments; per-group memory is `/workspace/agent/CLAUDE.local.md`.
+1. Build the system-prompt addendum (`buildSystemPromptAddendum()` in `destinations.ts`): agent name plus the live destinations list. Everything else is loaded by Claude Code from `/workspace/agent/CLAUDE.md`, which the host composes on every spawn from `/app/CLAUDE.md`, skill fragments and MCP-tool instruction fragments; per-agent memory is `/workspace/agent/CLAUDE.local.md`.
 2. Discover additional directories under `/workspace/extra/*`.
 3. Build `mcpServers`: the built-in `nanomika` server (`bun run mcp-tools/index.ts`) plus any servers from `container.json`.
 4. Construct `ClaudeProvider` and enter the poll loop.

@@ -2,7 +2,8 @@
  * Agent-to-agent message routing.
  *
  * Outbound messages with `channel_type === 'agent'` target another agent
- * group rather than a channel. Permission is enforced via `agent_destinations` —
+ *
+ * agent rather than a channel. Permission is enforced via `agent_destinations` —
  * the source agent must have a row for the target. Content is copied into the
  * target's inbound DB; if the source message had `files` (from `send_file`),
  * the actual bytes are copied from the source's outbox into the target's
@@ -23,7 +24,7 @@ import path from 'path';
 
 import { isSafeAttachmentName } from '../../attachment-safety.js';
 import { gateCommand } from '../../command-gate.js';
-import { getAgentGroup } from '../../db/agent-groups.js';
+import { getAgent } from '../../db/agents.js';
 import { getInboundSourceSessionId, getMostRecentPeerSourceSessionId } from '../../db/session-db.js';
 import { getSession } from '../../db/sessions.js';
 import { wakeContainer } from '../../container-runner.js';
@@ -59,19 +60,19 @@ export interface ForwardedAttachment {
  * shouldn't kill the accompanying text.
  */
 export function forwardAttachedFiles(
-  source: { agentGroupId: string; sessionId: string; messageId: string; filenames: string[] },
-  target: { agentGroupId: string; sessionId: string; messageId: string },
+  source: { agentId: string; sessionId: string; messageId: string; filenames: string[] },
+  target: { agentId: string; sessionId: string; messageId: string },
 ): ForwardedAttachment[] {
   if (source.filenames.length === 0) return [];
 
   // Same checks as channel delivery: safe names, no symlinks under the session folder.
-  const files = readOutboxFiles(source.agentGroupId, source.sessionId, source.messageId, source.filenames);
+  const files = readOutboxFiles(source.agentId, source.sessionId, source.messageId, source.filenames);
   if (!files) {
     log.warn('agent-route: no readable files in source outbox, none forwarded', { sourceMsgId: source.messageId });
     return [];
   }
 
-  const targetInboxDir = safeSessionPath(target.agentGroupId, target.sessionId, ['inbox', target.messageId], true);
+  const targetInboxDir = safeSessionPath(target.agentId, target.sessionId, ['inbox', target.messageId], true);
   if (!targetInboxDir) {
     log.warn('agent-route: unsafe target inbox, no files forwarded', { targetMsgId: target.messageId });
     return [];
@@ -114,7 +115,7 @@ export interface RoutableAgentMessage {
 }
 
 /**
- * Pick which session of `targetAgentGroupId` should receive this a2a message.
+ * Pick which session of `targetAgentId` should receive this a2a message.
  *
  * Three layers, highest-fidelity first:
  *
@@ -127,7 +128,7 @@ export interface RoutableAgentMessage {
  *
  * 2. **Peer-affinity fallback**: if (1) misses (in_reply_to is null or the
  *    referenced row isn't an a2a inbound), look up the most recent a2a
- *    inbound *from the target agent group* in source's inbound and use its
+ *    inbound *from the target agent* in source's inbound and use its
  *    `source_session_id`. The intuition: the last time this peer talked to
  *    me, which target session was driving? Route the reply there, since
  *    that's the session most plausibly in active conversation.
@@ -136,8 +137,8 @@ export interface RoutableAgentMessage {
  *    with `source_session_id` (e.g. the first message between two agents).
  *    Resolves the target's agent-shared session.
  */
-function resolveTargetSession(msg: RoutableAgentMessage, sourceSession: Session, targetAgentGroupId: string): Session {
-  const srcDb = openInboundDb(sourceSession.agent_group_id, sourceSession.id);
+function resolveTargetSession(msg: RoutableAgentMessage, sourceSession: Session, targetAgentId: string): Session {
+  const srcDb = openInboundDb(sourceSession.agent_id, sourceSession.id);
   let originSessionId: string | null = null;
   try {
     if (msg.in_reply_to) {
@@ -147,37 +148,32 @@ function resolveTargetSession(msg: RoutableAgentMessage, sourceSession: Session,
       // Peer-affinity fallback — covers the case where the container's
       // outbound write didn't carry in_reply_to (e.g. the send_message MCP
       // tool path).
-      originSessionId = getMostRecentPeerSourceSessionId(srcDb, targetAgentGroupId);
+      originSessionId = getMostRecentPeerSourceSessionId(srcDb, targetAgentId);
     }
   } finally {
     srcDb.close();
   }
   if (originSessionId) {
     const candidate = getSession(originSessionId);
-    if (candidate && candidate.agent_group_id === targetAgentGroupId && candidate.status === 'active') {
+    if (candidate && candidate.agent_id === targetAgentId && candidate.status === 'active') {
       return candidate;
     }
   }
-  return resolveSession(targetAgentGroupId, null, null, 'agent-shared').session;
+  return resolveSession(targetAgentId, null, null, 'agent-shared').session;
 }
 
 export async function routeAgentMessage(msg: RoutableAgentMessage, session: Session): Promise<void> {
-  const targetAgentGroupId = msg.platform_id;
-  if (!targetAgentGroupId) {
-    throw new Error(`agent-to-agent message ${msg.id} is missing a target agent group id`);
+  const targetAgentId = msg.platform_id;
+  if (!targetAgentId) {
+    throw new Error(`agent-to-agent message ${msg.id} is missing a target agent id`);
   }
-  if (
-    targetAgentGroupId !== session.agent_group_id &&
-    !hasDestination(session.agent_group_id, 'agent', targetAgentGroupId)
-  ) {
-    throw new Error(
-      `unauthorized agent-to-agent: ${session.agent_group_id} has no destination for ${targetAgentGroupId}`,
-    );
+  if (targetAgentId !== session.agent_id && !hasDestination(session.agent_id, 'agent', targetAgentId)) {
+    throw new Error(`unauthorized agent-to-agent: ${session.agent_id} has no destination for ${targetAgentId}`);
   }
-  if (!getAgentGroup(targetAgentGroupId)) {
-    throw new Error(`target agent group ${targetAgentGroupId} not found for message ${msg.id}`);
+  if (!getAgent(targetAgentId)) {
+    throw new Error(`target agent ${targetAgentId} not found for message ${msg.id}`);
   }
-  const targetSession = resolveTargetSession(msg, session, targetAgentGroupId);
+  const targetSession = resolveTargetSession(msg, session, targetAgentId);
   const a2aMsgId = `a2a-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
   // If the source message references files (via `send_file`), forward the
@@ -187,29 +183,26 @@ export async function routeAgentMessage(msg: RoutableAgentMessage, session: Sess
   // read the bytes — they live in a session dir it doesn't mount.
   // Slash commands from another agent get the same gate as channel messages.
   // An agent is never an owner or admin, so admin commands are refused.
-  if (
-    session.agent_group_id !== targetAgentGroupId &&
-    gateCommand(msg.content, null, targetAgentGroupId).action !== 'pass'
-  ) {
-    log.warn('Agent message dropped by command gate', { from: session.agent_group_id, to: targetAgentGroupId });
+  if (session.agent_id !== targetAgentId && gateCommand(msg.content, null, targetAgentId).action !== 'pass') {
+    log.warn('Agent message dropped by command gate', { from: session.agent_id, to: targetAgentId });
     return;
   }
 
-  const forwardedContent = forwardFileAttachments(msg, a2aMsgId, session, targetAgentGroupId, targetSession.id);
+  const forwardedContent = forwardFileAttachments(msg, a2aMsgId, session, targetAgentId, targetSession.id);
 
-  writeSessionMessage(targetAgentGroupId, targetSession.id, {
+  writeSessionMessage(targetAgentId, targetSession.id, {
     id: a2aMsgId,
     kind: 'chat',
     timestamp: new Date().toISOString(),
-    platformId: session.agent_group_id,
+    platformId: session.agent_id,
     channelType: 'agent',
     threadId: null,
     content: forwardedContent,
     sourceSessionId: session.id,
   });
   log.info('Agent message routed', {
-    from: session.agent_group_id,
-    to: targetAgentGroupId,
+    from: session.agent_id,
+    to: targetAgentId,
     targetSession: targetSession.id,
     a2aMsgId,
     forwardedFileCount: countForwardedFiles(forwardedContent),
@@ -230,7 +223,7 @@ function forwardFileAttachments(
   msg: RoutableAgentMessage,
   a2aMsgId: string,
   sourceSession: Session,
-  targetAgentGroupId: string,
+  targetAgentId: string,
   targetSessionId: string,
 ): string {
   let parsed: Record<string, unknown>;
@@ -246,13 +239,13 @@ function forwardFileAttachments(
 
   const attachments = forwardAttachedFiles(
     {
-      agentGroupId: sourceSession.agent_group_id,
+      agentId: sourceSession.agent_id,
       sessionId: sourceSession.id,
       messageId: msg.id,
       filenames,
     },
     {
-      agentGroupId: targetAgentGroupId,
+      agentId: targetAgentId,
       sessionId: targetSessionId,
       messageId: a2aMsgId,
     },

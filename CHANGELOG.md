@@ -6,12 +6,12 @@ All notable changes to NanoMika are documented in this file.
 
 NanoMika is a small personal Claude agent. This release includes:
 
-- A single Node host that routes messages from channel adapters through users, messaging groups and agent groups into per-session agent containers.
+- A single Node host that routes messages from channel adapters through users, messaging groups and agents into per-session agent containers.
 - The local terminal channel (`pnpm run chat`), and a `ChannelAdapter` interface for adding more channels.
 - One Docker container per session, running a Bun agent-runner that calls Claude.
 - The two-DB session split: the host writes `inbound.db`, the container writes `outbound.db`, and the two files are the only link between them.
-- A central database (`data/nanomika.db`) for users, roles, agent groups, messaging groups, wirings and container configs.
-- `ncl`, the admin CLI for managing groups, wirings, users, roles, members, destinations and sessions.
+- A central database (`data/nanomika.db`) for users, roles, agents, messaging groups, wirings and container configs.
+- `ncl`, the admin CLI for managing agents, wirings, users, roles, members, destinations and sessions.
 - Scheduled tasks and recurrence.
 - Agent-to-agent messaging and `create_agent`.
 - A host credential proxy, so containers never hold the real Anthropic credential.

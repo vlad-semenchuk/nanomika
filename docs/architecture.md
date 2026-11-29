@@ -8,23 +8,23 @@ Each agent session has a mounted session folder holding two SQLite DBs. The DBs 
 
 **Central DB (host process, `data/nanomika.db`):**
 
-- Agent groups, messaging groups, wiring, sessions, users and roles
-- Maps platform IDs → messaging groups → agent groups → sessions
+- Agents, messaging groups, wiring, sessions, users and roles
+- Maps platform IDs → messaging groups → agents → sessions
 - Channel adapters don't touch this directly — the host does the lookup
 
-**Per-session DBs (mounted into container, `data/sessions/<agent_group_id>/<session_id>/`):**
+**Per-session DBs (mounted into container, `data/sessions/<agent_id>/<session_id>/`):**
 
 - `inbound.db` — `messages_in` (written by host, read by agent-runner), plus `delivered`, `destinations`, `session_routing`
 - `outbound.db` — `messages_out` (written by agent-runner, read by host), plus `processing_ack`, `session_state`, `container_state`
 - Everything is a message: chat, tasks, system actions, agent-to-agent — all use `messages_in` / `messages_out`
-- One pair of DBs per session, not per agent group
+- One pair of DBs per session, not per agent
 - Exactly one writer per file
 
 See [db.md](db.md), [db-central.md](db-central.md) and [db-session.md](db-session.md) for the full schemas.
 
-## Agent Groups vs Sessions
+## Agents vs Sessions
 
-An agent group has its own filesystem — folder, CLAUDE.md, skills, container config. Multiple sessions can share the same agent group (same filesystem, same skills) but each session gets its own session folder mounted at `/workspace`. Each session = a separate container with the same agent group's filesystem but different session DBs.
+An agent has its own filesystem — folder, CLAUDE.md, skills, container config. Multiple sessions can share the same agent (same filesystem, same skills) but each session gets its own session folder mounted at `/workspace`. Each session = a separate container with the same agent's filesystem but different session DBs.
 
 ## Message Flow
 
@@ -32,7 +32,7 @@ An agent group has its own filesystem — folder, CLAUDE.md, skills, container c
 Platform event
   → Channel adapter (receive, ID extraction, mention detection)
   → Calls setup.onInbound(platformId, threadId, message)
-  → Router (src/router.ts) maps channelType + platformId → messaging group → wired agent groups
+  → Router (src/router.ts) maps channelType + platformId → messaging group → wired agents
   → Router evaluates each wiring (engage_mode, sender_scope, access gate) and resolves the session
   → Host writes message to session's inbound.db
   → Host calls wakeContainer(session)
@@ -55,7 +55,7 @@ Channel adapters are responsible for:
    - **Platform thread ID** — optional sub-context (a Slack thread)
 4. Outbound delivery — sending responses back to the platform
 
-The channel adapter does NOT know about agent group IDs or session IDs. It returns platform-level identifiers. The host maps those to the entity model.
+The channel adapter does NOT know about agent IDs or session IDs. It returns platform-level identifiers. The host maps those to the entity model.
 
 The interface is `ChannelAdapter` in `src/channels/adapter.ts`. Adapters self-register with `registerChannelAdapter()` (`src/channels/channel-registry.ts`) when imported from the barrel `src/channels/index.ts`. Only the local CLI channel (`src/channels/cli.ts`) is imported by default; to add another channel, see [writing-a-channel.md](writing-a-channel.md).
 
@@ -78,7 +78,7 @@ These are decisions made when writing the channel adapter. Change them = change 
 
 **What lives in the DB (per messaging group / wiring, varies group to group):**
 
-- Which agent groups handle it (`messaging_group_agents`)
+- Which agents handle it (`messaging_group_agents`)
 - Engage rules: `engage_mode` (`pattern` | `mention` | `mention-sticky`) and `engage_pattern`
 - Sender rules: `unknown_sender_policy` on the messaging group, `sender_scope` on the wiring
 - What happens to non-engaging messages: `ignored_message_policy` (`drop` | `accumulate`)
@@ -94,11 +94,11 @@ When a message arrives for a conversation with no `messaging_groups` row, the ro
 - If the bot was addressed (mention or DM), the router creates the messaging group with `unknown_sender_policy = 'strict'` and no wiring.
 - A mention in a messaging group with no wiring is recorded as a dropped message with reason `no_agent_wired`. Nothing asks for approval: the owner wires the chat by hand with `ncl wirings create`. Plain chatter in unwired chats is silent.
 
-**Session creation for wired groups:**
+**Session creation for wired chats:**
 
-- `shared` mode: host finds the existing session for (agent group, messaging group) or creates one if it's the first message
-- `per-thread` mode: host looks up by thread ID. If no session exists for this thread, it creates one with the same agent group
-- `agent-shared` mode: one session per agent group across all messaging groups wired this way
+- `shared` mode: host finds the existing session for (agent, messaging group) or creates one if it's the first message
+- `per-thread` mode: host looks up by thread ID. If no session exists for this thread, it creates one with the same agent
+- `agent-shared` mode: one session per agent across all messaging groups wired this way
 
 No `channel_configs` table — channel-type-level behavior is in the adapter code.
 
@@ -277,7 +277,7 @@ Output `kind` determines how the host handles the row.
 
 Reactions and edits flow through messages_in/out — the DBs are the only IO boundary for the container. The agent uses MCP tools; the agent-runner translates tool calls into structured messages_out rows; the host delivers through the appropriate adapter.
 
-**Privilege and access:** Privilege is a user-level concept. `user_roles` records `owner` (global only — on first start the `cli:local` user is granted owner) and `admin` (global or scoped to a specific `agent_group_id`). Unprivileged access is gated by `agent_group_members`. There are no approval flows: a message from a non-member under `unknown_sender_policy = 'strict'` is dropped and recorded in `unregistered_senders` with reason `unknown_sender_strict`, and the owner admits the sender with `ncl members add`. See `src/modules/permissions/access.ts`.
+**Privilege and access:** Privilege is a user-level concept. `user_roles` records `owner` (global only — on first start the `cli:local` user is granted owner) and `admin` (global or scoped to a specific `agent_id`). Unprivileged access is gated by `agent_members`. There are no approval flows: a message from a non-member under `unknown_sender_policy = 'strict'` is dropped and recorded in `unregistered_senders` with reason `unknown_sender_strict`, and the owner admits the sender with `ncl members add`. See `src/modules/permissions/access.ts`.
 
 **Editing a sent message:**
 
@@ -304,13 +304,13 @@ The adapter reads the `operation` / `type` field (if present) and does the right
 
 ### Agent-to-Agent Communication
 
-Sending a message to another agent uses the same routing fields as channel delivery. The agent-runner sets `channel_type: 'agent'` and `platform_id` to the target agent group ID.
+Sending a message to another agent uses the same routing fields as channel delivery. The agent-runner sets `channel_type: 'agent'` and `platform_id` to the target agent ID.
 
-From the sending agent's perspective, it's the same mechanism as sending to a chat — the agent addresses a named destination (`send_message` with `to`, or a `<message to="name">` block), and the agent-runner writes a messages_out row with different routing. The host reads it, checks `agent_destinations` to confirm this agent group may message the target, resolves the target session, and writes a messages_in row to that session's DB (`src/modules/agent-to-agent/agent-route.ts`).
+From the sending agent's perspective, it's the same mechanism as sending to a chat — the agent addresses a named destination (`send_message` with `to`, or a `<message to="name">` block), and the agent-runner writes a messages_out row with different routing. The host reads it, checks `agent_destinations` to confirm this agent may message the target, resolves the target session, and writes a messages_in row to that session's DB (`src/modules/agent-to-agent/agent-route.ts`).
 
 ```json
 // messages_out routing fields
-{ "kind": "chat", "channel_type": "agent", "platform_id": "<target agent_group_id>", "thread_id": null }
+{ "kind": "chat", "channel_type": "agent", "platform_id": "<target agent_id>", "thread_id": null }
 // messages_out content
 { "text": "Reset your session and re-review" }
 ```
@@ -321,15 +321,15 @@ The receiving agent gets a normal chat message, attributed to the sending agent'
 
 **Default behavior:** Each session has a default reply address in `inbound.db`'s `session_routing` table (written by the host on every wake). Tools that omit a destination use it; result text is routed by its `<message to="name">` blocks.
 
-**Host validation:** Before delivering, the host checks that this agent group is permitted to send to the destination: replies to the session's own origin chat are always allowed; any other channel needs an `agent_destinations` row. The agent-runner picks the routing; the host validates.
+**Host validation:** Before delivering, the host checks that this agent is permitted to send to the destination: replies to the session's own origin chat are always allowed; any other channel needs an `agent_destinations` row. The agent-runner picks the routing; the host validates.
 
-**Named destinations (built in):** An agent can send to channels other than the origin. The host writes the agent group's destinations (from `agent_destinations`) into the session's `inbound.db` `destinations` table on every wake; the agent-runner lists them in the prompt and resolves names to routing fields; the host validates as usual. Wiring a messaging group to an agent group adds the destination row automatically.
+**Named destinations (built in):** An agent can send to channels other than the origin. The host writes the agent's destinations (from `agent_destinations`) into the session's `inbound.db` `destinations` table on every wake; the agent-runner lists them in the prompt and resolves names to routing fields; the host validates as usual. Wiring a messaging group to an agent adds the destination row automatically.
 
 ## Core Properties
 
 - Container isolation via filesystem mounts
 - Credential proxy on the host (`src/credential-proxy.ts`) — containers never see the real API key
-- Per-agent-group workspace (folder, CLAUDE.md, skills)
+- Per-agent workspace (folder, CLAUDE.md, skills)
 - Polling-based (not event-driven)
 - Agent-runner source is mounted read-only from `container/agent-runner/src/` and run directly by Bun — no build step in the container
 - Host ↔ container IO through mounted session DBs (`inbound.db` / `outbound.db`) — no stdin piping, no IPC files
@@ -340,11 +340,11 @@ The receiving agent gets a normal chat message, attributed to the sending agent'
 - Channel adapters use a standard interface; only the CLI channel is wired by default
 - Routing: channel adapter extracts IDs, host maps to entities
 - Concurrency: one container per session
-- Session scoping: per-session DBs, multiple sessions per agent group
+- Session scoping: per-session DBs, multiple sessions per agent
 
 ## Design Decisions
 
-**Session folder location:** Not in the agent group folder. Separate directory: `data/sessions/{agent_group_id}/{session_id}/`. Each session folder contains `inbound.db`, `outbound.db`, `outbox/`, `inbox/` and the `.heartbeat` file. The Claude SDK's state lives per agent group in `data/sessions/{agent_group_id}/.claude-shared/` (mounted at `/home/node/.claude`); the SDK session ID to resume is stored in the session's `outbound.db` (`session_state`).
+**Session folder location:** Not in the agent folder. Separate directory: `data/sessions/{agent_id}/{session_id}/`. Each session folder contains `inbound.db`, `outbound.db`, `outbox/`, `inbox/` and the `.heartbeat` file. The Claude SDK's state lives per agent in `data/sessions/{agent_id}/.claude-shared/` (mounted at `/home/node/.claude`); the SDK session ID to resume is stored in the session's `outbound.db` (`session_state`).
 
 **Container mount structure** (`buildMounts()` in `src/container-runner.ts`):
 
@@ -355,12 +355,12 @@ The receiving agent gets a normal chat message, attributed to the sending agent'
   outbox/                   ← agent-runner writes outbound files here
   inbox/                    ← host writes inbound attachments here
   .heartbeat                ← touched by the agent-runner
-  agent/                    ← mount: agent group folder groups/<folder> (nested, read-write)
+  agent/                    ← mount: agent folder agents/<folder> (nested, read-write)
     CLAUDE.md               ← composed instructions (read-only nested mount)
-    CLAUDE.local.md         ← per-group memory (read-write)
+    CLAUDE.local.md         ← per-agent memory (read-write)
     container.json          ← materialized container config (read-only nested mount)
     ... working files
-/home/node/.claude/         ← mount: per-group .claude-shared (Claude state, settings, skill symlinks)
+/home/node/.claude/         ← mount: per-agent .claude-shared (Claude state, settings, skill symlinks)
 /app/src/                   ← mount: container/agent-runner/src (read-only)
 /app/skills/                ← mount: container/skills (read-only)
 /app/CLAUDE.md              ← mount: container/CLAUDE.md (read-only)
@@ -374,7 +374,7 @@ Plus any validated `additionalMounts` from the container config. The agent-runne
 
 **Session creation (no race condition):**
 
-1. Message arrives, router checks central DB for a session matching this agent group + messaging group + thread
+1. Message arrives, router checks central DB for a session matching this agent + messaging group + thread
 2. No session exists → host creates session row in central DB, creates the session folder, creates both session DBs, writes the message
 3. More messages arrive before container starts → host finds the existing session, writes to the same inbound DB
 4. Container starts, mounts the folder, agent-runner finds messages waiting
@@ -478,7 +478,7 @@ Shared config (DATA_DIR, TIMEZONE, CREDENTIAL_PROXY_PORT, …) stays in `src/con
 **Concise logging.** A thin wrapper (`src/log.ts`) keeps every log call on one line:
 
 ```typescript
-log.info('Message routed', { sessionId, agentGroup });
+log.info('Message routed', { sessionId, agent });
 log.warn('Message delivery failed, will retry', { messageId, attempt });
 log.error('Container spawn error', { sessionId, err });
 ```
@@ -494,7 +494,7 @@ src/db/
   migrations/
     index.ts                 ← runner: checks schema_version, applies pending
     001-initial.ts           ← initial schema (append 002-… for later changes)
-  agent-groups.ts            ← CRUD for agent_groups
+  agents.ts            ← CRUD for agents
   messaging-groups.ts        ← CRUD for messaging_groups + messaging_group_agents
   sessions.ts                ← CRUD for sessions
   container-configs.ts       ← CRUD for container_configs
@@ -507,7 +507,7 @@ Module-owned tables have their CRUD inside the module (e.g. `src/modules/permiss
 
 **Principles:**
 
-- **Split by entity, not by layer.** Each entity file has its own CRUD functions. A change that adds a column to messaging_groups edits `messaging-groups.ts` — doesn't touch sessions or agent groups.
+- **Split by entity, not by layer.** Each entity file has its own CRUD functions. A change that adds a column to messaging_groups edits `messaging-groups.ts` — doesn't touch sessions or agents.
 - **Migrations define the central schema.** They are append-only files; [db-central.md](db-central.md) describes the resulting tables. The per-session schemas are plain constants in `schema.ts`.
 - **Migration runner.** A `schema_version` table records applied migrations. On startup, the runner applies pending migrations in order. Each migration is a function: `(db: Database) => void`.
 - **Modules add migrations.** A module that needs a new table adds its own migration file to the same list.
@@ -528,9 +528,9 @@ container/agent-runner/src/db/
 
 These are the building blocks. None require special abstractions — they fall out of per-session DBs, host-managed routing, and messages_out with `kind: 'system'`:
 
-1. **Multiple agent groups on the same channel with content-based routing.** Several agent groups can be wired to one messaging group; each wiring's `engage_mode` / `engage_pattern` decides independently whether that agent engages (fan-out, ordered by `priority`).
+1. **Multiple agents on the same channel with content-based routing.** Several agents can be wired to one messaging group; each wiring's `engage_mode` / `engage_pattern` decides independently whether that agent engages (fan-out, ordered by `priority`).
 
-2. **Per-thread sessions from a shared agent group.** Multiple sessions share the same agent group (filesystem, skills, CLAUDE.md) but each gets its own session DBs.
+2. **Per-thread sessions from a shared agent.** Multiple sessions share the same agent (filesystem, skills, CLAUDE.md) but each gets its own session DBs.
 
 3. **Agent-initiated host actions.** The agent uses MCP tools (schedule task, create agent, etc.). The agent-runner handles the tool call and writes a structured `system` messages_out row. The host reads and executes with permission checks. The agent can request, but the host decides.
 
@@ -540,15 +540,15 @@ The central DB handles routing and entity management. All content and execution 
 
 ```sql
 -- Agent workspaces: folder, skills, CLAUDE.md
-CREATE TABLE agent_groups (
+CREATE TABLE agents (
   id               TEXT PRIMARY KEY,
   name             TEXT NOT NULL,
   folder           TEXT NOT NULL UNIQUE,
   created_at       TEXT NOT NULL
 );
 
--- Per-agent-group container config (model, packages, MCP servers, mounts, skills)
--- container_configs (agent_group_id PK, model, effort, image_tag, assistant_name,
+-- Per-agent container config (model, packages, MCP servers, mounts, skills)
+-- container_configs (agent_id PK, model, effort, image_tag, assistant_name,
 --   max_messages_per_prompt, skills, mcp_servers, packages_apt, packages_npm, additional_mounts, ...)
 
 -- Platform groups/channels (one chat on one platform)
@@ -571,31 +571,31 @@ CREATE TABLE users (
   created_at   TEXT NOT NULL
 );
 
--- Roles (owner is global only; admin can be global or scoped to an agent_group)
+-- Roles (owner is global only; admin can be global or scoped to an agent)
 CREATE TABLE user_roles (
   user_id         TEXT NOT NULL REFERENCES users(id),
   role            TEXT NOT NULL,   -- 'owner' | 'admin'
-  agent_group_id  TEXT REFERENCES agent_groups(id),  -- NULL for global
+  agent_id  TEXT REFERENCES agents(id),  -- NULL for global
   granted_by      TEXT REFERENCES users(id),
   granted_at      TEXT NOT NULL,
-  PRIMARY KEY (user_id, role, agent_group_id)
+  PRIMARY KEY (user_id, role, agent_id)
 );
--- owner rows must have agent_group_id = NULL (enforced in src/modules/permissions/db/user-roles.ts)
+-- owner rows must have agent_id = NULL (enforced in src/modules/permissions/db/user-roles.ts)
 
 -- Membership (explicit non-privileged access; admin/owner imply membership)
-CREATE TABLE agent_group_members (
+CREATE TABLE agent_members (
   user_id         TEXT NOT NULL REFERENCES users(id),
-  agent_group_id  TEXT NOT NULL REFERENCES agent_groups(id),
+  agent_id  TEXT NOT NULL REFERENCES agents(id),
   added_by        TEXT REFERENCES users(id),
   added_at        TEXT NOT NULL,
-  PRIMARY KEY (user_id, agent_group_id)
+  PRIMARY KEY (user_id, agent_id)
 );
 
--- Which agent groups handle which messaging groups, with what rules
+-- Which agents handle which messaging groups, with what rules
 CREATE TABLE messaging_group_agents (
   id                     TEXT PRIMARY KEY,
   messaging_group_id     TEXT NOT NULL REFERENCES messaging_groups(id),
-  agent_group_id         TEXT NOT NULL REFERENCES agent_groups(id),
+  agent_id         TEXT NOT NULL REFERENCES agents(id),
   engage_mode            TEXT,                             -- 'pattern' | 'mention' | 'mention-sticky'
   engage_pattern         TEXT,                             -- regex for 'pattern'; '.' = every message
   sender_scope           TEXT,                             -- 'all' | 'known'
@@ -603,16 +603,16 @@ CREATE TABLE messaging_group_agents (
   session_mode           TEXT DEFAULT 'shared',            -- 'shared' | 'per-thread' | 'agent-shared'
   priority               INTEGER DEFAULT 0,
   created_at             TEXT NOT NULL,
-  UNIQUE(messaging_group_id, agent_group_id)
+  UNIQUE(messaging_group_id, agent_id)
 );
 -- engage_mode, sender_scope and ignored_message_policy have no SQL default.
 -- Callers always set them; `ncl wirings create` defaults to mention / all / drop.
 
 -- Sessions: one folder = one session = one container when running
--- Folder path is derived: data/sessions/{agent_group_id}/{session_id}/
+-- Folder path is derived: data/sessions/{agent_id}/{session_id}/
 CREATE TABLE sessions (
   id                 TEXT PRIMARY KEY,
-  agent_group_id     TEXT NOT NULL REFERENCES agent_groups(id),
+  agent_id     TEXT NOT NULL REFERENCES agents(id),
   messaging_group_id TEXT REFERENCES messaging_groups(id),  -- null for internal/spawned sessions
   thread_id          TEXT,              -- platform thread ID (null for shared session mode)
   status             TEXT DEFAULT 'active',    -- 'active' | 'closed'
@@ -620,7 +620,7 @@ CREATE TABLE sessions (
   last_active        TEXT,              -- last message activity timestamp
   created_at         TEXT NOT NULL
 );
-CREATE INDEX idx_sessions_agent_group ON sessions(agent_group_id);
+CREATE INDEX idx_sessions_agent ON sessions(agent_id);
 CREATE INDEX idx_sessions_lookup ON sessions(messaging_group_id, thread_id);
 ```
 
@@ -684,7 +684,7 @@ MCP tools write directly to the session DBs (`container/agent-runner/src/mcp-too
 | `schedule_task`                                              | Write `messages_out`, `kind: 'system'`, `action: 'schedule_task'`; host inserts the task into `messages_in`                     |
 | `list_tasks`                                                 | Query `messages_in` for live task series                                                                                        |
 | `update_task` / `pause_task` / `resume_task` / `cancel_task` | Write `system` actions; host updates the task rows                                                                              |
-| `create_agent`                                               | Write `messages_out`, `kind: 'system'`, `action: 'create_agent'`; host creates the agent group and wires destinations both ways |
+| `create_agent`                                               | Write `messages_out`, `kind: 'system'`, `action: 'create_agent'`; host creates the agent and wires destinations both ways |
 
 See [agent-runner-details.md](agent-runner-details.md) for full MCP tool parameter definitions.
 
@@ -708,7 +708,7 @@ Messages starting with `/` are classified on the host by `src/command-gate.ts` b
 
 - Passed to the container. The Claude provider handles slash commands natively, so they are sent raw, no XML wrapping
 
-Admin verification happens host-side before the message ever reaches the container: `src/command-gate.ts` queries `user_roles` (owner / global admin / scoped-admin-of-this-agent-group). The container has no notion of admin identity — no env var, no DB query, no per-message check. Inside the container, `/clear` is handled by the agent-runner itself (it resets the stored SDK session); other commands go to the SDK.
+Admin verification happens host-side before the message ever reaches the container: `src/command-gate.ts` queries `user_roles` (owner / global admin / scoped-admin-of-this-agent). The container has no notion of admin identity — no env var, no DB query, no per-message check. Inside the container, `/clear` is handled by the agent-runner itself (it resets the stored SDK session); other commands go to the SDK.
 
 ### Recurring Tasks
 
@@ -718,7 +718,7 @@ Pre-scripts: if a task message has a `script` field, run it first. If `wakeAgent
 
 ### Agent-to-Agent Messaging
 
-**Outbound:** Agent sends to a destination of type `agent` (via `send_message` or a `<message to="name">` block) → agent-runner writes messages_out with `channel_type: 'agent'`, `platform_id` = target agent group ID. Host validates permissions and writes to the target session's messages_in.
+**Outbound:** Agent sends to a destination of type `agent` (via `send_message` or a `<message to="name">` block) → agent-runner writes messages_out with `channel_type: 'agent'`, `platform_id` = target agent ID. Host validates permissions and writes to the target session's messages_in.
 
 **Inbound:** Messages from other agents arrive as normal `chat` messages_in rows with `channel_type: 'agent'`. The formatter attributes them with the sending agent's destination name. No special formatting — the agent sees it as a chat message.
 

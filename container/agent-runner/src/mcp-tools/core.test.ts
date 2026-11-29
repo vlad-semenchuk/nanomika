@@ -17,7 +17,7 @@ beforeEach(() => {
   // Seed a peer agent destination
   getInboundDb()
     .prepare(
-      `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_group_id)
+      `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_id)
        VALUES ('peer', 'Peer', 'agent', NULL, NULL, 'ag-peer')`,
     )
     .run();

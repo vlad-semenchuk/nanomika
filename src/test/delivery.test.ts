@@ -18,7 +18,7 @@ vi.mock('../container-runner.js', () => ({
   wakeContainer: vi.fn().mockResolvedValue(undefined),
   isContainerRunning: vi.fn().mockReturnValue(false),
   killContainer: vi.fn(),
-  buildAgentGroupImage: vi.fn().mockResolvedValue(undefined),
+  buildAgentImage: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../config.js', async () => {
@@ -32,7 +32,7 @@ vi.mock('../config.js', async () => {
 
 const TEST_DIR = '/tmp/nanomika-test-delivery';
 
-import { initTestDb, closeDb, runMigrations, createAgentGroup, createMessagingGroup } from '../db/index.js';
+import { initTestDb, closeDb, runMigrations, createAgent, createMessagingGroup } from '../db/index.js';
 import { getDeliveredIds } from '../db/session-db.js';
 import { resolveSession, outboundDbPath, openInboundDb } from '../session-manager.js';
 import { deliverSessionMessages, setDeliveryAdapter } from '../delivery.js';
@@ -43,7 +43,7 @@ function now(): string {
 }
 
 function seedAgentAndChannel(): void {
-  createAgentGroup({
+  createAgent({
     id: 'ag-1',
     name: 'Test Agent',
     folder: 'test-agent',
@@ -60,8 +60,8 @@ function seedAgentAndChannel(): void {
   });
 }
 
-function insertOutbound(agentGroupId: string, sessionId: string, msgId: string): void {
-  const db = new Database(outboundDbPath(agentGroupId, sessionId));
+function insertOutbound(agentId: string, sessionId: string, msgId: string): void {
+  const db = new Database(outboundDbPath(agentId, sessionId));
   db.prepare(
     `INSERT INTO messages_out (id, timestamp, kind, platform_id, channel_type, content)
      VALUES (?, datetime('now'), 'chat', 'telegram:123', 'telegram', ?)`,

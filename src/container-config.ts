@@ -4,17 +4,17 @@
  * Source of truth is the `container_configs` table in the central DB.
  * This module provides:
  *   - Type definitions for the file shape (read by the container runner)
- *   - `materializeContainerJson()` — writes `groups/<folder>/container.json`
+ *   - `materializeContainerJson()` — writes `agents/<folder>/container.json`
  *     from the DB at spawn time
- *   - `configFromDb()` — builds a `ContainerConfig` from a DB row + agent group
+ *   - `configFromDb()` — builds a `ContainerConfig` from a DB row + agent
  */
 import fs from 'fs';
 import path from 'path';
 
-import { resolveGroupFolderPath } from './group-folder.js';
+import { resolveAgentFolderPath } from './agent-folder.js';
 import { getContainerConfig } from './db/container-configs.js';
-import { getAgentGroup } from './db/agent-groups.js';
-import type { AgentGroup, ContainerConfigRow } from './types.js';
+import { getAgent } from './db/agents.js';
+import type { Agent, ContainerConfigRow } from './types.js';
 
 export interface McpServerConfig {
   command: string;
@@ -42,8 +42,8 @@ export interface ContainerConfig {
   effort?: string;
 }
 
-/** Build a `ContainerConfig` from a DB row + agent group identity. */
-export function configFromDb(row: ContainerConfigRow, group: AgentGroup): ContainerConfig {
+/** Build a `ContainerConfig` from a DB row + agent identity. */
+export function configFromDb(row: ContainerConfigRow, agent: Agent): ContainerConfig {
   return {
     mcpServers: JSON.parse(row.mcp_servers) as Record<string, McpServerConfig>,
     packages: {
@@ -53,7 +53,7 @@ export function configFromDb(row: ContainerConfigRow, group: AgentGroup): Contai
     imageTag: row.image_tag ?? undefined,
     additionalMounts: JSON.parse(row.additional_mounts) as AdditionalMountConfig[],
     skills: JSON.parse(row.skills) as string[] | 'all',
-    assistantName: row.assistant_name ?? group.name,
+    assistantName: row.assistant_name ?? agent.name,
     maxMessagesPerPrompt: row.max_messages_per_prompt ?? undefined,
     model: row.model ?? undefined,
     effort: row.effort ?? undefined,
@@ -65,16 +65,16 @@ export function configFromDb(row: ContainerConfigRow, group: AgentGroup): Contai
  * container always sees fresh config. Returns the `ContainerConfig` for
  * use by the caller (buildMounts, buildContainerArgs, etc.).
  */
-export function materializeContainerJson(agentGroupId: string): ContainerConfig {
-  const group = getAgentGroup(agentGroupId);
-  if (!group) throw new Error(`Agent group not found: ${agentGroupId}`);
+export function materializeContainerJson(agentId: string): ContainerConfig {
+  const agent = getAgent(agentId);
+  if (!agent) throw new Error(`Agent not found: ${agentId}`);
 
-  const row = getContainerConfig(agentGroupId);
-  if (!row) throw new Error(`Container config not found for agent group: ${agentGroupId}`);
+  const row = getContainerConfig(agentId);
+  if (!row) throw new Error(`Container config not found for agent: ${agentId}`);
 
-  const config = configFromDb(row, group);
+  const config = configFromDb(row, agent);
 
-  const p = path.join(resolveGroupFolderPath(group.folder), 'container.json');
+  const p = path.join(resolveAgentFolderPath(agent.folder), 'container.json');
   const dir = path.dirname(p);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(p, JSON.stringify(config, null, 2) + '\n');

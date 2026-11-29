@@ -307,13 +307,13 @@ export function validateMount(mount: AdditionalMount): MountValidationResult {
 }
 
 /**
- * Validate all additional mounts for a group.
+ * Validate all additional mounts for a agent.
  * Returns array of validated mounts (only those that passed validation).
  * Logs warnings for rejected mounts.
  */
 export function validateAdditionalMounts(
   mounts: AdditionalMount[],
-  groupName: string,
+  agentName: string,
 ): Array<{
   hostPath: string;
   containerPath: string;
@@ -336,7 +336,7 @@ export function validateAdditionalMounts(
       });
 
       log.debug('Mount validated successfully', {
-        group: groupName,
+        agent: agentName,
         hostPath: result.realHostPath,
         containerPath: result.resolvedContainerPath,
         readonly: result.effectiveReadonly,
@@ -344,7 +344,7 @@ export function validateAdditionalMounts(
       });
     } else {
       log.warn('Additional mount REJECTED', {
-        group: groupName,
+        agent: agentName,
         requestedPath: mount.hostPath,
         containerPath: mount.containerPath,
         reason: result.reason,

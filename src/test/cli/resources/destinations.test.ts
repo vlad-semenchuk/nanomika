@@ -28,7 +28,7 @@ vi.mock('../../../config.js', async () => {
 
 const TEST_DIR = '/tmp/nanomika-test-cli-destinations';
 
-import { initTestDb, closeDb, runMigrations, createAgentGroup } from '../../../db/index.js';
+import { initTestDb, closeDb, runMigrations, createAgent } from '../../../db/index.js';
 import { createSession } from '../../../db/sessions.js';
 import { initSessionFolder, inboundDbPath } from '../../../session-manager.js';
 import { dispatch } from '../../../cli/dispatch.js';
@@ -39,12 +39,12 @@ function now(): string {
   return new Date().toISOString();
 }
 
-function readSessionDestinations(agentGroupId: string, sessionId: string) {
-  const db = new Database(inboundDbPath(agentGroupId, sessionId), { readonly: true });
-  const rows = db.prepare('SELECT name, type, agent_group_id FROM destinations ORDER BY name').all() as Array<{
+function readSessionDestinations(agentId: string, sessionId: string) {
+  const db = new Database(inboundDbPath(agentId, sessionId), { readonly: true });
+  const rows = db.prepare('SELECT name, type, agent_id FROM destinations ORDER BY name').all() as Array<{
     name: string;
     type: string;
-    agent_group_id: string | null;
+    agent_id: string | null;
   }>;
   db.close();
   return rows;
@@ -63,8 +63,8 @@ describe('destinations CLI custom ops project to inbound.db (#2465)', () => {
     const db = initTestDb();
     runMigrations(db);
 
-    createAgentGroup({ id: SOURCE, name: 'source', folder: 'source', created_at: now() });
-    createAgentGroup({ id: TARGET, name: 'target', folder: 'target', created_at: now() });
+    createAgent({ id: SOURCE, name: 'source', folder: 'source', created_at: now() });
+    createAgent({ id: TARGET, name: 'target', folder: 'target', created_at: now() });
 
     // Two active sessions for the source agent — both must receive the
     // projected destination row. Fixing only the "newest" session is a
@@ -72,7 +72,7 @@ describe('destinations CLI custom ops project to inbound.db (#2465)', () => {
     for (const sid of [SESSION_A, SESSION_B]) {
       createSession({
         id: sid,
-        agent_group_id: SOURCE,
+        agent_id: SOURCE,
         messaging_group_id: null,
         thread_id: null,
         status: 'active',
@@ -99,7 +99,7 @@ describe('destinations CLI custom ops project to inbound.db (#2465)', () => {
         id: 'req-1',
         command: 'destinations-add',
         args: {
-          agent_group_id: SOURCE,
+          agent_id: SOURCE,
           local_name: 'helper',
           target_type: 'agent',
           target_id: TARGET,
@@ -113,7 +113,7 @@ describe('destinations CLI custom ops project to inbound.db (#2465)', () => {
     for (const sid of [SESSION_A, SESSION_B]) {
       const rows = readSessionDestinations(SOURCE, sid);
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ name: 'helper', type: 'agent', agent_group_id: TARGET });
+      expect(rows[0]).toMatchObject({ name: 'helper', type: 'agent', agent_id: TARGET });
     }
   });
 
@@ -122,7 +122,7 @@ describe('destinations CLI custom ops project to inbound.db (#2465)', () => {
       {
         id: 'req-add',
         command: 'destinations-add',
-        args: { agent_group_id: SOURCE, local_name: 'helper', target_type: 'agent', target_id: TARGET },
+        args: { agent_id: SOURCE, local_name: 'helper', target_type: 'agent', target_id: TARGET },
       },
       { caller: 'host' },
     );
@@ -135,7 +135,7 @@ describe('destinations CLI custom ops project to inbound.db (#2465)', () => {
       {
         id: 'req-remove',
         command: 'destinations-remove',
-        args: { agent_group_id: SOURCE, local_name: 'helper' },
+        args: { agent_id: SOURCE, local_name: 'helper' },
       },
       { caller: 'host' },
     );

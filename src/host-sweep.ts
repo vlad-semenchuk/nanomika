@@ -29,7 +29,7 @@ import type Database from 'better-sqlite3';
 import fs from 'fs';
 
 import { getActiveSessions } from './db/sessions.js';
-import { getAgentGroup } from './db/agent-groups.js';
+import { getAgent } from './db/agents.js';
 import {
   countDueMessages,
   deleteOrphanProcessingClaims,
@@ -159,29 +159,29 @@ export async function sweepSessionOrWait(session: Session): Promise<void> {
       return;
     }
     // Opening read-write rolls back the journal the stopped container left.
-    const db = openOutboundDbRw(session.agent_group_id, session.id);
+    const db = openOutboundDbRw(session.agent_id, session.id);
     db.close();
     log.warn('Rolled back an unfinished outbound.db write from a stopped container', { sessionId: session.id });
   }
 }
 
 async function sweepSession(session: Session): Promise<void> {
-  const agentGroup = getAgentGroup(session.agent_group_id);
-  if (!agentGroup) return;
+  const agent = getAgent(session.agent_id);
+  if (!agent) return;
 
-  const inPath = inboundDbPath(agentGroup.id, session.id);
+  const inPath = inboundDbPath(agent.id, session.id);
   if (!fs.existsSync(inPath)) return;
 
   let inDb: Database.Database;
   let outDb: Database.Database | null = null;
   try {
-    inDb = openInboundDb(agentGroup.id, session.id);
+    inDb = openInboundDb(agent.id, session.id);
   } catch {
     return;
   }
 
   try {
-    outDb = openOutboundDb(agentGroup.id, session.id);
+    outDb = openOutboundDb(agent.id, session.id);
   } catch {
     // outbound.db might not exist yet (container hasn't started)
   }
@@ -210,7 +210,7 @@ async function sweepSession(session: Session): Promise<void> {
 
     // 3. Running-container SLA: absolute ceiling + per-claim stuck rules.
     if (alive && outDb) {
-      enforceRunningContainerSla(inDb, outDb, session, agentGroup.id);
+      enforceRunningContainerSla(inDb, outDb, session, agent.id);
     }
 
     // 4. Crashed-container cleanup: processing rows left behind get retried.
@@ -232,8 +232,8 @@ async function sweepSession(session: Session): Promise<void> {
   }
 }
 
-function heartbeatMtimeMs(agentGroupId: string, sessionId: string): number {
-  const hbPath = heartbeatPath(agentGroupId, sessionId);
+function heartbeatMtimeMs(agentId: string, sessionId: string): number {
+  const hbPath = heartbeatPath(agentId, sessionId);
   try {
     return fs.statSync(hbPath).mtimeMs;
   } catch {
@@ -250,11 +250,11 @@ function enforceRunningContainerSla(
   inDb: Database.Database,
   outDb: Database.Database,
   session: Session,
-  agentGroupId: string,
+  agentId: string,
 ): void {
   const decision = decideStuckAction({
     now: Date.now(),
-    heartbeatMtimeMs: heartbeatMtimeMs(agentGroupId, session.id),
+    heartbeatMtimeMs: heartbeatMtimeMs(agentId, session.id),
     containerState: getContainerState(outDb),
     claims: getProcessingClaims(outDb),
   });
@@ -336,7 +336,7 @@ function resetStuckProcessingRows(
   const ownsDb = !writableOutDb;
   let useDb: Database.Database | null = writableOutDb ?? null;
   try {
-    if (!useDb) useDb = openOutboundDbRw(session.agent_group_id, session.id);
+    if (!useDb) useDb = openOutboundDbRw(session.agent_id, session.id);
     const cleared = deleteOrphanProcessingClaims(useDb);
     if (cleared > 0) {
       log.info('Cleared orphan processing claims', { sessionId: session.id, cleared, reason });

@@ -12,12 +12,12 @@ flowchart TB
   subgraph Host["Host Process (Node)"]
     direction TB
     Bridge["Channel Adapters<br/>(src/channels/)"]
-    Router["Router<br/>(src/router.ts)<br/>platformId + threadId -> messaging_group -> agent_group -> session"]
+    Router["Router<br/>(src/router.ts)<br/>platformId + threadId -> messaging_group -> agent -> session"]
     SessMgr["Session Manager<br/>(src/session-manager.ts)<br/>creates inbound.db + outbound.db"]
     Runner["Container Runner<br/>(src/container-runner.ts)<br/>docker run"]
     Delivery["Delivery Poller<br/>(src/delivery.ts)<br/>1s active / 60s sweep"]
     Sweep["Host Sweep<br/>(src/host-sweep.ts)<br/>heartbeat, retry, recurrence"]
-    Central[("Central DB<br/>data/nanomika.db<br/>agent_groups<br/>messaging_groups<br/>messaging_group_agents<br/>sessions")]
+    Central[("Central DB<br/>data/nanomika.db<br/>agents<br/>messaging_groups<br/>messaging_group_agents<br/>sessions")]
     Proxy["Credential Proxy<br/>(src/credential-proxy.ts, :3001)<br/>injects real key from .env"]
   end
 
@@ -33,7 +33,7 @@ flowchart TB
     OutDB[("outbound.db<br/>container writes<br/>odd seq<br/>messages_out<br/>processing_ack")]
   end
 
-  subgraph Groups["Agent Group Filesystem (groups/*)"]
+  subgraph Agents["Agent Filesystem (agents/*)"]
     Folder["CLAUDE.md<br/>CLAUDE.local.md (memory)<br/>container.json"]
   end
 
@@ -76,7 +76,7 @@ sequenceDiagram
 
   P->>B: new message
   B->>R: routeInbound(event)
-  R->>R: resolve messaging_group -> agent_group -> session<br/>(agent-shared | shared | per-thread)
+  R->>R: resolve messaging_group -> agent -> session<br/>(agent-shared | shared | per-thread)
   R->>SM: ensure session + DBs exist
   R->>IDB: INSERT messages_in (even seq)
   R->>C: wake container (docker run / already running)
@@ -93,17 +93,17 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  subgraph AgentA["Agent Group A (main)"]
+  subgraph AgentA["Agent A (main)"]
     A_out["output:<br/>&lt;message to='slack'&gt;...&lt;/message&gt;<br/>&lt;message to='browser-agent'&gt;...&lt;/message&gt;<br/>&lt;internal&gt;scratchpad&lt;/internal&gt;"]
   end
 
   subgraph Dests["inbound.db.destinations (from agent_destinations)"]
     D1["slack -> Slack messaging group"]
-    D2["browser-agent -> agent group<br/>(bidirectional row)"]
+    D2["browser-agent -> agent<br/>(bidirectional row)"]
     D3["cli -> cli/local messaging group"]
   end
 
-  subgraph AgentB["Agent Group B (browser sub-agent)"]
+  subgraph AgentB["Agent B (browser sub-agent)"]
     B_session["own inbound.db / outbound.db<br/>inherited destination back to A"]
   end
 
@@ -121,13 +121,13 @@ flowchart LR
 
 ```mermaid
 erDiagram
-  agent_groups ||--o{ messaging_group_agents : wired
+  agents ||--o{ messaging_group_agents : wired
   messaging_groups ||--o{ messaging_group_agents : wired
-  agent_groups ||--o{ sessions : runs
+  agents ||--o{ sessions : runs
   messaging_groups ||--o{ sessions : context
-  agent_groups ||--o{ agent_destinations : owns
+  agents ||--o{ agent_destinations : owns
 
-  agent_groups {
+  agents {
     string id
     string name
     string folder
@@ -148,15 +148,15 @@ erDiagram
   user_roles {
     string user_id FK
     string role "owner | admin"
-    string agent_group_id FK "null = global"
+    string agent_id FK "null = global"
   }
-  agent_group_members {
+  agent_members {
     string user_id FK
-    string agent_group_id FK
+    string agent_id FK
   }
   messaging_group_agents {
     string messaging_group_id
-    string agent_group_id
+    string agent_id
     string session_mode "agent-shared | shared | per-thread"
     string engage_mode "pattern | mention | mention-sticky"
     string engage_pattern
@@ -166,7 +166,7 @@ erDiagram
   }
   sessions {
     string id
-    string agent_group_id
+    string agent_id
     string messaging_group_id
     string thread_id
     string status
@@ -180,7 +180,7 @@ erDiagram
 | -------------------------------- | ---------------------------- | --------------------------------- | ----------------------------------------- |
 | 1. Shared session                | `agent-shared`               | Workspace + memory + conversation | CLI + a Slack channel in one conversation |
 | 2. Same agent, separate sessions | `shared` / `per-thread`      | Workspace + memory only           | One agent across 3 Slack channels         |
-| 3. Separate agent groups         | (different `agent_group_id`) | Nothing                           | Personal vs work channels                 |
+| 3. Separate agents         | (different `agent_id`) | Nothing                           | Personal vs work channels                 |
 
 ## Two-DB Split (why)
 

@@ -49,7 +49,7 @@ interface TypingAdapter {
 }
 
 interface TypingTarget {
-  agentGroupId: string;
+  agentId: string;
   channelType: string;
   platformId: string;
   threadId: string | null;
@@ -80,8 +80,8 @@ async function triggerTyping(channelType: string, platformId: string, threadId: 
   }
 }
 
-function isHeartbeatFresh(agentGroupId: string, sessionId: string): boolean {
-  const hbPath = heartbeatPath(agentGroupId, sessionId);
+function isHeartbeatFresh(agentId: string, sessionId: string): boolean {
+  const hbPath = heartbeatPath(agentId, sessionId);
   try {
     const stat = fs.statSync(hbPath);
     return Date.now() - stat.mtimeMs < HEARTBEAT_FRESH_MS;
@@ -92,7 +92,7 @@ function isHeartbeatFresh(agentGroupId: string, sessionId: string): boolean {
 
 export function startTypingRefresh(
   sessionId: string,
-  agentGroupId: string,
+  agentId: string,
   channelType: string,
   platformId: string,
   threadId: string | null,
@@ -123,7 +123,7 @@ export function startTypingRefresh(
     if (entry.pausedUntil > Date.now()) return;
 
     const withinGrace = Date.now() - entry.startedAt < TYPING_GRACE_MS;
-    if (withinGrace || isHeartbeatFresh(entry.agentGroupId, sessionId)) {
+    if (withinGrace || isHeartbeatFresh(entry.agentId, sessionId)) {
       triggerTyping(entry.channelType, entry.platformId, entry.threadId).catch(() => {});
       return;
     }
@@ -135,7 +135,7 @@ export function startTypingRefresh(
   // unref so a stale refresher can't hold the event loop alive.
   interval.unref();
   typingRefreshers.set(sessionId, {
-    agentGroupId,
+    agentId,
     channelType,
     platformId,
     threadId,

@@ -201,7 +201,7 @@ function makeSessionDbs(): { inDb: Database.Database; outDb: Database.Database }
 function fakeSession(): Session {
   return {
     id: 'sess-test',
-    agent_group_id: 'ag-test',
+    agent_id: 'ag-test',
     messaging_group_id: null,
     thread_id: null,
     status: 'active',

@@ -30,8 +30,8 @@ CREATE TABLE IF NOT EXISTS messages_in (
   content        TEXT NOT NULL,
   -- For agent-to-agent inbound rows: the source session that emitted the
   -- triggering outbound. Used as a return path when the target replies —
-  -- the reply routes back to this exact session, not to the source agent
-  -- group's "newest" session. NULL on channel-side inbound rows.
+  -- the reply routes back to this exact session, not to the source agent's
+  -- "newest" session. NULL on channel-side inbound rows.
   source_session_id TEXT,
   on_wake        INTEGER NOT NULL DEFAULT 0
                -- 1 = only deliver on the container's first poll (fresh start).
@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS destinations (
   type            TEXT NOT NULL,   -- 'channel' | 'agent'
   channel_type    TEXT,            -- for type='channel'
   platform_id     TEXT,            -- for type='channel'
-  agent_group_id  TEXT             -- for type='agent'
+  agent_id  TEXT             -- for type='agent'
 );
 
 -- Default reply routing for this session. Single-row table (id=1).

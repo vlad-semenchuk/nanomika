@@ -118,7 +118,7 @@ Restart the host (`pnpm start`). The log shows `HTTP channel listening`.
 A message is routed only when its chat is known to the host and wired to an agent. Wire it with `ncl`:
 
 ```bash
-pnpm run ncl groups list          # find the agent group id (ag-…)
+pnpm run ncl agents list          # find the agent id (ag-…)
 
 pnpm run ncl messaging-groups create \
   --channel-type http --platform-id demo2 --name "HTTP demo" \
@@ -126,7 +126,7 @@ pnpm run ncl messaging-groups create \
 
 pnpm run ncl wirings create \
   --messaging-group-id <id printed by the previous command> \
-  --agent-group-id <ag-…> \
+  --agent-id <ag-…> \
   --engage-mode pattern --engage-pattern .
 ```
 
@@ -135,7 +135,7 @@ pnpm run ncl wirings create \
 `ncl wirings create` writes only the wiring. The agent can still reply to the chat a message came from. To let it start a conversation in that chat on its own, or to give the chat a readable name in the agent's prompt, also add a destination:
 
 ```bash
-pnpm run ncl destinations add --agent-group-id <ag-…> --local-name demo2 \
+pnpm run ncl destinations add --agent-id <ag-…> --local-name demo2 \
   --target-type channel --target-id <messaging group id>
 ```
 
@@ -210,11 +210,11 @@ Each chat has an `unknown_sender_policy`:
 | `public` | is accepted |
 | `strict` | is dropped and recorded as `unknown_sender_strict`. This is the policy of chats the host creates itself. |
 
-A sender is known when they are a member of the agent group or hold a role. Add a member with `pnpm run ncl members add`. The user must exist first: the host creates it when that sender's first message arrives, even one that is dropped. Otherwise create it with `pnpm run ncl users create --id http:alice`.
+A sender is known when they are a member of the agent or hold a role. Add a member with `pnpm run ncl members add`. The user must exist first: the host creates it when that sender's first message arrives, even one that is dropped. Otherwise create it with `pnpm run ncl users create --id http:alice`.
 
 ```bash
-pnpm run ncl members add --user http:alice --group <ag-…>
-pnpm run ncl roles grant --user http:alice --role admin --group <ag-…>
+pnpm run ncl members add --user http:alice --agent <ag-…>
+pnpm run ncl roles grant --user http:alice --role admin --agent <ag-…>
 ```
 
 Dropped messages are listed by `pnpm run ncl dropped-messages list`, with the reason.

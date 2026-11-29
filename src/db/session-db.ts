@@ -95,15 +95,15 @@ export interface DestinationRow {
   type: 'channel' | 'agent';
   channel_type: string | null;
   platform_id: string | null;
-  agent_group_id: string | null;
+  agent_id: string | null;
 }
 
 export function replaceDestinations(db: Database.Database, entries: DestinationRow[]): void {
   const tx = db.transaction((rows: DestinationRow[]) => {
     db.prepare('DELETE FROM destinations').run();
     const stmt = db.prepare(
-      `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_group_id)
-       VALUES (@name, @display_name, @type, @channel_type, @platform_id, @agent_group_id)`,
+      `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_id)
+       VALUES (@name, @display_name, @type, @channel_type, @platform_id, @agent_id)`,
     );
     for (const row of rows) stmt.run(row);
   });
@@ -329,7 +329,7 @@ export function getInboundSourceSessionId(db: Database.Database, messageId: stri
 
 /**
  * Find the source_session_id of the most recent a2a inbound row from a
- * specific peer (by agent group id). Used as a peer-affinity fallback in
+ * specific peer (by agent id). Used as a peer-affinity fallback in
  * a2a routing when an outbound reply has no `in_reply_to` (e.g. the
  * container's send_message MCP tool path didn't thread the batch's
  * in_reply_to through).
@@ -338,7 +338,7 @@ export function getInboundSourceSessionId(db: Database.Database, messageId: stri
  * Returns null when no prior a2a inbound from that peer carries a
  * non-null source_session_id.
  */
-export function getMostRecentPeerSourceSessionId(db: Database.Database, peerAgentGroupId: string): string | null {
+export function getMostRecentPeerSourceSessionId(db: Database.Database, peerAgentId: string): string | null {
   const row = db
     .prepare(
       `SELECT source_session_id FROM messages_in
@@ -348,6 +348,6 @@ export function getMostRecentPeerSourceSessionId(db: Database.Database, peerAgen
         ORDER BY seq DESC
         LIMIT 1`,
     )
-    .get(peerAgentGroupId) as { source_session_id: string | null } | undefined;
+    .get(peerAgentId) as { source_session_id: string | null } | undefined;
   return row?.source_session_id ?? null;
 }

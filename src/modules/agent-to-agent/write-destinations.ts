@@ -9,18 +9,18 @@
  */
 import fs from 'fs';
 
-import { getAgentGroup } from '../../db/agent-groups.js';
+import { getAgent } from '../../db/agents.js';
 import { getMessagingGroup } from '../../db/messaging-groups.js';
 import { replaceDestinations, type DestinationRow } from '../../db/session-db.js';
 import { log } from '../../log.js';
 import { inboundDbPath, openInboundDb } from '../../session-manager.js';
 import { getDestinations } from './db/agent-destinations.js';
 
-export function writeDestinations(agentGroupId: string, sessionId: string): void {
-  const dbPath = inboundDbPath(agentGroupId, sessionId);
+export function writeDestinations(agentId: string, sessionId: string): void {
+  const dbPath = inboundDbPath(agentId, sessionId);
   if (!fs.existsSync(dbPath)) return;
 
-  const rows = getDestinations(agentGroupId);
+  const rows = getDestinations(agentId);
   const resolved: DestinationRow[] = [];
 
   for (const row of rows) {
@@ -33,10 +33,10 @@ export function writeDestinations(agentGroupId: string, sessionId: string): void
         type: 'channel',
         channel_type: mg.channel_type,
         platform_id: mg.platform_id,
-        agent_group_id: null,
+        agent_id: null,
       });
     } else if (row.target_type === 'agent') {
-      const ag = getAgentGroup(row.target_id);
+      const ag = getAgent(row.target_id);
       if (!ag) continue;
       resolved.push({
         name: row.local_name,
@@ -44,12 +44,12 @@ export function writeDestinations(agentGroupId: string, sessionId: string): void
         type: 'agent',
         channel_type: null,
         platform_id: null,
-        agent_group_id: ag.id,
+        agent_id: ag.id,
       });
     }
   }
 
-  const db = openInboundDb(agentGroupId, sessionId);
+  const db = openInboundDb(agentId, sessionId);
   try {
     replaceDestinations(db, resolved);
   } finally {

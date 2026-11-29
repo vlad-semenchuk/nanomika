@@ -8,7 +8,7 @@ import { lookup } from './registry.js';
 export async function dispatch(req: RequestFrame, ctx: CallerContext): Promise<ResponseFrame> {
   // Normalise --dash-keys to underscore_keys up front, so the scope checks
   // below see the same keys the handlers use. Two spellings of one key with
-  // different values (e.g. agent_group_id and agent-group-id) are refused.
+  // different values (e.g. agent_id and agent-id) are refused.
   const args: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(req.args ?? {})) {
     const key = k.replace(/-/g, '_');

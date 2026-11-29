@@ -1,13 +1,13 @@
 /**
- * CLAUDE.md composition for agent groups.
+ * CLAUDE.md composition for agents.
  *
- * Replaces the per-group "written once at init, owned by the group" pattern
+ * Replaces the per-agent "written once at init, owned by the agent" pattern
  * with a host-regenerated entry point that imports:
  *   - a shared base (`container/CLAUDE.md` mounted RO at `/app/CLAUDE.md`)
  *   - optional per-skill fragments (skills that ship `instructions.md`)
  *   - optional per-MCP-server fragments (inline `instructions` field in
  *     `container.json`)
- *   - per-group agent memory (`CLAUDE.local.md`, auto-loaded by Claude Code)
+ *   - per-agent agent memory (`CLAUDE.local.md`, auto-loaded by Claude Code)
  *
  * Runs on every spawn from `container-runner.buildMounts()`. Deterministic —
  * same inputs produce the same CLAUDE.md, and stale fragments are pruned.
@@ -16,10 +16,10 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
-import { resolveGroupFolderPath } from './group-folder.js';
+import { resolveAgentFolderPath } from './agent-folder.js';
 import type { McpServerConfig } from './container-config.js';
 import { getContainerConfig } from './db/container-configs.js';
-import type { AgentGroup } from './types.js';
+import type { Agent } from './types.js';
 
 // Symlink targets are container paths — dangling on host (hence the readlink
 // dance instead of existsSync), valid inside the container via RO mounts.
@@ -31,29 +31,29 @@ const SHARED_MCP_TOOLS_CONTAINER_BASE = '/app/src/mcp-tools';
 // Resolved at call time (process.cwd() = project root) so tests can swap cwd.
 const MCP_TOOLS_HOST_SUBPATH = path.join('container', 'agent-runner', 'src', 'mcp-tools');
 
-const COMPOSED_HEADER = '<!-- Composed at spawn — do not edit. Edit CLAUDE.local.md for per-group content. -->';
+const COMPOSED_HEADER = '<!-- Composed at spawn — do not edit. Edit CLAUDE.local.md for per-agent content. -->';
 
 /**
- * Regenerate `groups/<folder>/CLAUDE.md` from the shared base, enabled skill
+ * Regenerate `agents/<folder>/CLAUDE.md` from the shared base, enabled skill
  * fragments, and MCP server fragments declared in `container.json`. Creates
  * an empty `CLAUDE.local.md` if missing.
  */
-export function composeGroupClaudeMd(group: AgentGroup): void {
-  const groupDir = resolveGroupFolderPath(group.folder);
-  if (!fs.existsSync(groupDir)) {
-    fs.mkdirSync(groupDir, { recursive: true });
+export function composeAgentClaudeMd(agent: Agent): void {
+  const agentDir = resolveAgentFolderPath(agent.folder);
+  if (!fs.existsSync(agentDir)) {
+    fs.mkdirSync(agentDir, { recursive: true });
   }
 
-  const sharedLink = path.join(groupDir, '.claude-shared.md');
+  const sharedLink = path.join(agentDir, '.claude-shared.md');
   syncSymlink(sharedLink, SHARED_CLAUDE_MD_CONTAINER_PATH);
 
-  const fragmentsDir = path.join(groupDir, '.claude-fragments');
+  const fragmentsDir = path.join(agentDir, '.claude-fragments');
   if (!fs.existsSync(fragmentsDir)) {
     fs.mkdirSync(fragmentsDir, { recursive: true });
   }
 
   // Desired fragment set.
-  const configRow = getContainerConfig(group.id);
+  const configRow = getContainerConfig(agent.id);
   const mcpServers: Record<string, McpServerConfig> = configRow
     ? (JSON.parse(configRow.mcp_servers) as Record<string, McpServerConfig>)
     : {};
@@ -122,9 +122,9 @@ export function composeGroupClaudeMd(group: AgentGroup): void {
     imports.push(`@./.claude-fragments/${name}`);
   }
   const body = [COMPOSED_HEADER, ...imports, ''].join('\n');
-  writeAtomic(path.join(groupDir, 'CLAUDE.md'), body);
+  writeAtomic(path.join(agentDir, 'CLAUDE.md'), body);
 
-  const localFile = path.join(groupDir, 'CLAUDE.local.md');
+  const localFile = path.join(agentDir, 'CLAUDE.local.md');
   if (!fs.existsSync(localFile)) {
     fs.writeFileSync(localFile, '');
   }
@@ -147,7 +147,7 @@ function syncSymlink(linkPath: string, target: string): void {
 }
 
 /**
- * Write via a temp file and rename. The group folder is writable by the
+ * Write via a temp file and rename. The agent folder is writable by the
  * container: the random name and `wx` keep the host from writing through a
  * pre-placed symlink, and rename replaces a symlink at `filePath` itself.
  */

@@ -18,7 +18,7 @@ export interface DestinationEntry {
   type: 'channel' | 'agent';
   channelType?: string;
   platformId?: string;
-  agentGroupId?: string;
+  agentId?: string;
 }
 
 interface DestRow {
@@ -27,7 +27,7 @@ interface DestRow {
   type: 'channel' | 'agent';
   channel_type: string | null;
   platform_id: string | null;
-  agent_group_id: string | null;
+  agent_id: string | null;
 }
 
 function rowToEntry(row: DestRow): DestinationEntry {
@@ -37,7 +37,7 @@ function rowToEntry(row: DestRow): DestinationEntry {
     type: row.type,
     channelType: row.channel_type ?? undefined,
     platformId: row.platform_id ?? undefined,
-    agentGroupId: row.agent_group_id ?? undefined,
+    agentId: row.agent_id ?? undefined,
   };
 }
 
@@ -63,9 +63,8 @@ export function findByRouting(
   const db = getInboundDb();
   const row =
     channelType === 'agent'
-      ? (db
-          .prepare("SELECT * FROM destinations WHERE type = 'agent' AND agent_group_id = ?")
-          .get(platformId) as DestRow | undefined)
+      ? (db.prepare("SELECT * FROM destinations WHERE type = 'agent' AND agent_id = ?").get(platformId) as
+          DestRow | undefined)
       : (db
           .prepare("SELECT * FROM destinations WHERE type = 'channel' AND channel_type = ? AND platform_id = ?")
           .get(channelType, platformId) as DestRow | undefined);
@@ -76,14 +75,20 @@ export function findByRouting(
  * Generate the system-prompt addendum: agent identity + destination map.
  *
  * Identity is injected here (not in the shared CLAUDE.md) because it's
- * per-agent-group and changes when the operator renames an agent, while
+ * per-agent and changes when the operator renames an agent, while
  * the shared base is identical across all agents.
  */
 export function buildSystemPromptAddendum(assistantName?: string): string {
   const sections: string[] = [];
 
   if (assistantName) {
-    sections.push(['# You are ' + assistantName, '', `Your name is **${assistantName}**. Use it when the channel asks who you are, when introducing yourself, and when signing any message that explicitly calls for a signature.`].join('\n'));
+    sections.push(
+      [
+        '# You are ' + assistantName,
+        '',
+        `Your name is **${assistantName}**. Use it when the channel asks who you are, when introducing yourself, and when signing any message that explicitly calls for a signature.`,
+      ].join('\n'),
+    );
   }
 
   sections.push(buildDestinationsSection());

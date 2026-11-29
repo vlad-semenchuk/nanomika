@@ -40,7 +40,7 @@ pnpm enforces a 3-day minimum release age (`minimumReleaseAge` in `pnpm-workspac
 
 ## Secrets and runtime data
 
-Never commit `.env`, or anything under `data/`, `logs/` or `groups/`. Never put a real key in a test or doc.
+Never commit `.env`, or anything under `data/`, `logs/` or `agents/`. Never put a real key in a test or doc.
 
 ## Commits and PRs
 

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   closeDb,
-  createAgentGroup,
+  createAgent,
   createMessagingGroup,
   createMessagingGroupAgent,
   getDb,
@@ -60,7 +60,7 @@ function dropped(platformId: string): Array<{ reason: string; user_id: string | 
 beforeEach(async () => {
   runMigrations(initTestDb());
   await import('../../../modules/permissions/index.js');
-  createAgentGroup({ id: 'ag-1', name: 'A', folder: 'a', created_at: now() });
+  createAgent({ id: 'ag-1', name: 'A', folder: 'a', created_at: now() });
 });
 
 afterEach(() => {
@@ -82,7 +82,7 @@ describe('unknown senders and unwired chats', () => {
     createMessagingGroupAgent({
       id: 'mga-1',
       messaging_group_id: 'mg-strict',
-      agent_group_id: 'ag-1',
+      agent_id: 'ag-1',
       engage_mode: 'pattern',
       engage_pattern: '.',
       sender_scope: 'all',
@@ -102,7 +102,7 @@ describe('unknown senders and unwired chats', () => {
     expect(getDb().prepare("SELECT name FROM sqlite_master WHERE name LIKE 'pending_%approvals'").all()).toEqual([]);
   });
 
-  it('drops a mention in an unwired chat, records no_agent_wired, and auto-creates a strict group', async () => {
+  it('drops a mention in an unwired chat, records no_agent_wired, and auto-creates a strict messaging group', async () => {
     const { routeInbound } = await import('../../../router.js');
     const { getMessagingGroupByPlatform } = await import('../../../db/messaging-groups.js');
 

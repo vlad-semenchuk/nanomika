@@ -5,11 +5,11 @@ registerResource({
   plural: 'sessions',
   table: 'sessions',
   description:
-    'Session — the runtime unit. Maps one (agent_group, messaging_group, thread) combination to a container with its own inbound.db and outbound.db. Created automatically by the router when a message arrives.',
+    'Session — the runtime unit. Maps one (agent, messaging_group, thread) combination to a container with its own inbound.db and outbound.db. Created automatically by the router when a message arrives.',
   idColumn: 'id',
   columns: [
     { name: 'id', type: 'string', description: 'UUID.', generated: true },
-    { name: 'agent_group_id', type: 'string', description: 'Agent group this session runs.' },
+    { name: 'agent_id', type: 'string', description: 'Agent this session runs.' },
     {
       name: 'messaging_group_id',
       type: 'string',

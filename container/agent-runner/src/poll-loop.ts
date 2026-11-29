@@ -526,7 +526,7 @@ function dispatchResultText(text: string, routing: RoutingContext): { sent: numb
 }
 
 function sendToDestination(dest: DestinationEntry, body: string, routing: RoutingContext): void {
-  const platformId = dest.type === 'channel' ? dest.platformId! : dest.agentGroupId!;
+  const platformId = dest.type === 'channel' ? dest.platformId! : dest.agentId!;
   const channelType = dest.type === 'channel' ? dest.channelType! : 'agent';
   // Resolve thread_id per-destination from the most recent inbound message
   // that came from this same channel+platform. In agent-shared sessions,

@@ -6,8 +6,8 @@ import { getDb } from './connection.js';
 export function createSession(session: Session): void {
   getDb()
     .prepare(
-      `INSERT INTO sessions (id, agent_group_id, messaging_group_id, thread_id, status, container_status, last_active, created_at)
-       VALUES (@id, @agent_group_id, @messaging_group_id, @thread_id, @status, @container_status, @last_active, @created_at)`,
+      `INSERT INTO sessions (id, agent_id, messaging_group_id, thread_id, status, container_status, last_active, created_at)
+       VALUES (@id, @agent_id, @messaging_group_id, @thread_id, @status, @container_status, @last_active, @created_at)`,
     )
     .run(session);
 }
@@ -28,39 +28,39 @@ export function findSession(messagingGroupId: string, threadId: string | null): 
 }
 
 /**
- * Session lookup scoped to a specific agent group. Needed when multiple
+ * Session lookup scoped to a specific agent. Needed when multiple
  * agents are wired to the same messaging group + thread (fan-out) — the
  * plain `findSession` would return whichever agent's session happened to
  * be first and route to the wrong container.
  */
 export function findSessionForAgent(
-  agentGroupId: string,
+  agentId: string,
   messagingGroupId: string,
   threadId: string | null,
 ): Session | undefined {
   if (threadId) {
     return getDb()
       .prepare(
-        "SELECT * FROM sessions WHERE agent_group_id = ? AND messaging_group_id = ? AND thread_id = ? AND status = 'active'",
+        "SELECT * FROM sessions WHERE agent_id = ? AND messaging_group_id = ? AND thread_id = ? AND status = 'active'",
       )
-      .get(agentGroupId, messagingGroupId, threadId) as Session | undefined;
+      .get(agentId, messagingGroupId, threadId) as Session | undefined;
   }
   return getDb()
     .prepare(
-      "SELECT * FROM sessions WHERE agent_group_id = ? AND messaging_group_id = ? AND thread_id IS NULL AND status = 'active'",
+      "SELECT * FROM sessions WHERE agent_id = ? AND messaging_group_id = ? AND thread_id IS NULL AND status = 'active'",
     )
-    .get(agentGroupId, messagingGroupId) as Session | undefined;
+    .get(agentId, messagingGroupId) as Session | undefined;
 }
 
-/** Find an active session scoped to an agent group (ignoring messaging group). */
-export function findSessionByAgentGroup(agentGroupId: string): Session | undefined {
+/** Find an active session scoped to an agent (ignoring messaging group). */
+export function findSessionByAgent(agentId: string): Session | undefined {
   return getDb()
-    .prepare("SELECT * FROM sessions WHERE agent_group_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
-    .get(agentGroupId) as Session | undefined;
+    .prepare("SELECT * FROM sessions WHERE agent_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
+    .get(agentId) as Session | undefined;
 }
 
-export function getSessionsByAgentGroup(agentGroupId: string): Session[] {
-  return getDb().prepare('SELECT * FROM sessions WHERE agent_group_id = ?').all(agentGroupId) as Session[];
+export function getSessionsByAgent(agentId: string): Session[] {
+  return getDb().prepare('SELECT * FROM sessions WHERE agent_id = ?').all(agentId) as Session[];
 }
 
 export function getActiveSessions(): Session[] {

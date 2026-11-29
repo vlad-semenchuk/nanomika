@@ -17,7 +17,7 @@
  * `pnpm run chat` takes over and the older one is told so.
  *
  * Preconditions: the NanoMika host is running (`pnpm start` or `pnpm dev`)
- * and an agent group is wired to `cli/local` (the host creates one on first
+ * and an agent is wired to `cli/local` (the host creates one on first
  * start; see src/bootstrap.ts).
  */
 import net from 'net';

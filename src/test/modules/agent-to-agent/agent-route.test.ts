@@ -5,7 +5,7 @@ import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
 import { isSafeAttachmentName, routeAgentMessage } from '../../../modules/agent-to-agent/agent-route.js';
 import { createDestination } from '../../../modules/agent-to-agent/db/agent-destinations.js';
-import { initTestDb, closeDb, runMigrations, createAgentGroup } from '../../../db/index.js';
+import { initTestDb, closeDb, runMigrations, createAgent } from '../../../db/index.js';
 import { createSession, updateSession } from '../../../db/sessions.js';
 import { initSessionFolder, inboundDbPath, sessionDir, writeSessionMessage } from '../../../session-manager.js';
 import type { Session } from '../../../types.js';
@@ -32,8 +32,8 @@ function now(): string {
   return new Date().toISOString();
 }
 
-function readInbound(agentGroupId: string, sessionId: string) {
-  const db = new Database(inboundDbPath(agentGroupId, sessionId), { readonly: true });
+function readInbound(agentId: string, sessionId: string) {
+  const db = new Database(inboundDbPath(agentId, sessionId), { readonly: true });
   const rows = db
     .prepare('SELECT id, platform_id, channel_type, content, source_session_id FROM messages_in ORDER BY seq')
     .all() as Array<{
@@ -84,7 +84,7 @@ describe('isSafeAttachmentName', () => {
 });
 
 /**
- * Return-path routing: when an a2a reply targets an agent group with multiple
+ * Return-path routing: when an a2a reply targets an agent with multiple
  * sessions, it must land in the *originating* session — not the newest one.
  *
  * Setup: agent A has two active sessions S1 (older) + S2 (newer).
@@ -104,13 +104,13 @@ describe('routeAgentMessage return-path', () => {
     const db = initTestDb();
     runMigrations(db);
 
-    createAgentGroup({ id: A, name: 'A', folder: 'a', created_at: now() });
-    createAgentGroup({ id: B, name: 'B', folder: 'b', created_at: now() });
+    createAgent({ id: A, name: 'A', folder: 'a', created_at: now() });
+    createAgent({ id: B, name: 'B', folder: 'b', created_at: now() });
 
     // S1 (older), S2 (newer) — both active sessions on A.
     S1 = {
       id: 'sess-A-old',
-      agent_group_id: A,
+      agent_id: A,
       messaging_group_id: null,
       thread_id: null,
       status: 'active',
@@ -120,7 +120,7 @@ describe('routeAgentMessage return-path', () => {
     };
     S2 = {
       id: 'sess-A-new',
-      agent_group_id: A,
+      agent_id: A,
       messaging_group_id: null,
       thread_id: null,
       status: 'active',
@@ -130,7 +130,7 @@ describe('routeAgentMessage return-path', () => {
     };
     SB = {
       id: 'sess-B',
-      agent_group_id: B,
+      agent_id: B,
       messaging_group_id: null,
       thread_id: null,
       status: 'active',
@@ -146,14 +146,14 @@ describe('routeAgentMessage return-path', () => {
     initSessionFolder(B, SB.id);
 
     createDestination({
-      agent_group_id: A,
+      agent_id: A,
       local_name: 'b',
       target_type: 'agent',
       target_id: B,
       created_at: now(),
     });
     createDestination({
-      agent_group_id: B,
+      agent_id: B,
       local_name: 'a',
       target_type: 'agent',
       target_id: A,
@@ -300,13 +300,13 @@ describe('routeAgentMessage return-path', () => {
     expect(s2Rows).toHaveLength(1);
   });
 
-  it('cross-agent-group guard: origin session belonging to wrong agent group is rejected', async () => {
-    // Third agent group C sends to B, stamping source_session_id = SC on B's inbound.
+  it('cross-agent guard: origin session belonging to wrong agent is rejected', async () => {
+    // Third agent C sends to B, stamping source_session_id = SC on B's inbound.
     const C = 'ag-C';
-    createAgentGroup({ id: C, name: 'C', folder: 'c', created_at: now() });
+    createAgent({ id: C, name: 'C', folder: 'c', created_at: now() });
     const SC: Session = {
       id: 'sess-C',
-      agent_group_id: C,
+      agent_id: C,
       messaging_group_id: null,
       thread_id: null,
       status: 'active',
@@ -316,7 +316,7 @@ describe('routeAgentMessage return-path', () => {
     };
     createSession(SC);
     initSessionFolder(C, SC.id);
-    createDestination({ agent_group_id: C, local_name: 'b', target_type: 'agent', target_id: B, created_at: now() });
+    createDestination({ agent_id: C, local_name: 'b', target_type: 'agent', target_id: B, created_at: now() });
 
     await routeAgentMessage(
       { id: 'msg-from-C', platform_id: B, content: JSON.stringify({ text: 'from C' }), in_reply_to: null },

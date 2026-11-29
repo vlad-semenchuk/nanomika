@@ -1,16 +1,16 @@
 // ── Central DB entities ──
 
-export interface AgentGroup {
+export interface Agent {
   id: string;
   name: string;
   folder: string;
   created_at: string;
 }
 
-/** Per-agent-group container runtime config. Source of truth in the DB;
- *  materialized to `groups/<folder>/container.json` at spawn time. */
+/** Per-agent container runtime config. Source of truth in the DB;
+ *  materialized to `agents/<folder>/container.json` at spawn time. */
 export interface ContainerConfigRow {
-  agent_group_id: string;
+  agent_id: string;
   model: string | null;
   effort: string | null;
   image_tag: string | null;
@@ -55,22 +55,22 @@ export type UserRoleKind = 'owner' | 'admin';
 
 /**
  * Role grant. Owner is always global. Admin is either global
- * (agent_group_id = null) or scoped to a specific agent group.
+ * (agent_id = null) or scoped to a specific agent.
  * Admin @ A implicitly makes the user a member of A — we do not require
- * a separate agent_group_members row for admins.
+ * a separate agent_members row for admins.
  */
 export interface UserRole {
   user_id: string;
   role: UserRoleKind;
-  agent_group_id: string | null;
+  agent_id: string | null;
   granted_by: string | null;
   granted_at: string;
 }
 
-/** "Known" membership in an agent group — required for unprivileged users. */
-export interface AgentGroupMember {
+/** "Known" membership in an agent — required for unprivileged users. */
+export interface AgentMember {
   user_id: string;
-  agent_group_id: string;
+  agent_id: string;
   added_by: string | null;
   added_at: string;
 }
@@ -82,7 +82,7 @@ export type IgnoredMessagePolicy = 'drop' | 'accumulate';
 export interface MessagingGroupAgent {
   id: string;
   messaging_group_id: string;
-  agent_group_id: string;
+  agent_id: string;
   engage_mode: EngageMode;
   /**
    * Regex source string used when engage_mode='pattern'. `'.'` is the sentinel
@@ -99,7 +99,7 @@ export interface MessagingGroupAgent {
 
 export interface Session {
   id: string;
-  agent_group_id: string;
+  agent_id: string;
   messaging_group_id: string | null;
   thread_id: string | null;
   status: 'active' | 'closed';
@@ -111,7 +111,7 @@ export interface Session {
 // ── Agent destinations (central DB) ──
 
 export interface AgentDestination {
-  agent_group_id: string;
+  agent_id: string;
   local_name: string;
   target_type: 'channel' | 'agent';
   target_id: string;

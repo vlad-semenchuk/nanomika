@@ -28,7 +28,7 @@ function freshDb() {
 function fakeSession(): Session {
   return {
     id: 'sess-test',
-    agent_group_id: 'ag-test',
+    agent_id: 'ag-test',
     messaging_group_id: 'mg-test',
     thread_id: null,
     status: 'active',

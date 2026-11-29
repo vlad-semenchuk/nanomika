@@ -13,7 +13,7 @@ import {
   closeDb,
   getDb,
   runMigrations,
-  createAgentGroup,
+  createAgent,
   createMessagingGroup,
   createMessagingGroupAgent,
 } from '../db/index.js';
@@ -67,7 +67,7 @@ afterEach(() => {
 
 describe('session manager', () => {
   beforeEach(() => {
-    createAgentGroup({
+    createAgent({
       id: 'ag-1',
       name: 'Test Agent',
       folder: 'test-agent',
@@ -358,7 +358,7 @@ describe('session manager', () => {
 
 describe('router', () => {
   beforeEach(() => {
-    createAgentGroup({
+    createAgent({
       id: 'ag-1',
       name: 'Test Agent',
       folder: 'test-agent',
@@ -378,7 +378,7 @@ describe('router', () => {
     createMessagingGroupAgent({
       id: 'mga-1',
       messaging_group_id: 'mg-1',
-      agent_group_id: 'ag-1',
+      agent_id: 'ag-1',
       engage_mode: 'pattern',
       engage_pattern: '.',
       sender_scope: 'all',
@@ -500,7 +500,7 @@ describe('router', () => {
     (wakeContainer as unknown as ReturnType<typeof vi.fn>).mockClear();
 
     // Wire a second agent to the same messaging group.
-    createAgentGroup({
+    createAgent({
       id: 'ag-2',
       name: 'Secondary Agent',
       folder: 'secondary-agent',
@@ -509,7 +509,7 @@ describe('router', () => {
     createMessagingGroupAgent({
       id: 'mga-2',
       messaging_group_id: 'mg-1',
-      agent_group_id: 'ag-2',
+      agent_id: 'ag-2',
       engage_mode: 'pattern',
       engage_pattern: '.',
       sender_scope: 'all',
@@ -529,9 +529,9 @@ describe('router', () => {
     // Both agents should now have their own session and be woken.
     expect(wakeContainer).toHaveBeenCalledTimes(2);
 
-    const { getSessionsByAgentGroup } = await import('../db/sessions.js');
-    expect(getSessionsByAgentGroup('ag-1')).toHaveLength(1);
-    expect(getSessionsByAgentGroup('ag-2')).toHaveLength(1);
+    const { getSessionsByAgent } = await import('../db/sessions.js');
+    expect(getSessionsByAgent('ag-1')).toHaveLength(1);
+    expect(getSessionsByAgent('ag-2')).toHaveLength(1);
   });
 
   it('accumulates without waking when engage fails + ignored_message_policy=accumulate', async () => {
@@ -596,7 +596,7 @@ describe('router', () => {
 
 describe('routing metadata preservation', () => {
   beforeEach(() => {
-    createAgentGroup({
+    createAgent({
       id: 'ag-1',
       name: 'Test Agent',
       folder: 'test-agent',
@@ -614,7 +614,7 @@ describe('routing metadata preservation', () => {
     createMessagingGroupAgent({
       id: 'mga-1',
       messaging_group_id: 'mg-1',
-      agent_group_id: 'ag-1',
+      agent_id: 'ag-1',
       engage_mode: 'pattern',
       engage_pattern: '.',
       sender_scope: 'all',
@@ -654,7 +654,7 @@ describe('routing metadata preservation', () => {
   it('fan-out gives each agent its own routing, not leaked from sibling', async () => {
     const { routeInbound } = await import('../router.js');
 
-    createAgentGroup({
+    createAgent({
       id: 'ag-2',
       name: 'Agent Two',
       folder: 'agent-two',
@@ -663,7 +663,7 @@ describe('routing metadata preservation', () => {
     createMessagingGroupAgent({
       id: 'mga-2',
       messaging_group_id: 'mg-1',
-      agent_group_id: 'ag-2',
+      agent_id: 'ag-2',
       engage_mode: 'pattern',
       engage_pattern: '.',
       sender_scope: 'all',
@@ -681,9 +681,9 @@ describe('routing metadata preservation', () => {
     });
 
     // Both agents should have the message with correct routing
-    const { getSessionsByAgentGroup } = await import('../db/sessions.js');
+    const { getSessionsByAgent } = await import('../db/sessions.js');
     for (const agId of ['ag-1', 'ag-2']) {
-      const sessions = getSessionsByAgentGroup(agId);
+      const sessions = getSessionsByAgent(agId);
       expect(sessions).toHaveLength(1);
       const db = new Database(inboundDbPath(agId, sessions[0].id));
       const row = db.prepare('SELECT platform_id, channel_type, thread_id FROM messages_in LIMIT 1').get() as {
@@ -701,7 +701,7 @@ describe('routing metadata preservation', () => {
 
 describe('writeSessionRouting', () => {
   it('populates session_routing from the messaging group', () => {
-    createAgentGroup({
+    createAgent({
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',
@@ -737,7 +737,7 @@ describe('writeSessionRouting', () => {
   });
 
   it('writes null routing for agent-shared session (no messaging group)', () => {
-    createAgentGroup({
+    createAgent({
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',
@@ -764,7 +764,7 @@ describe('writeSessionRouting', () => {
   });
 
   it('includes thread_id from per-thread session', () => {
-    createAgentGroup({
+    createAgent({
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',
@@ -802,7 +802,7 @@ describe('writeSessionRouting', () => {
 
 describe('agent-shared session resolution', () => {
   it('resolves to the same session on repeated calls', () => {
-    createAgentGroup({
+    createAgent({
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',
@@ -818,7 +818,7 @@ describe('agent-shared session resolution', () => {
   });
 
   it('agent-shared session has null messaging_group_id', () => {
-    createAgentGroup({
+    createAgent({
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',
@@ -832,7 +832,7 @@ describe('agent-shared session resolution', () => {
 
 describe('agent-to-agent routing', () => {
   beforeEach(() => {
-    createAgentGroup({
+    createAgent({
       id: 'ag-pa',
       name: 'PA',
       folder: 'pa-agent',
@@ -847,7 +847,7 @@ describe('agent-to-agent routing', () => {
       unknown_sender_policy: 'public',
       created_at: now(),
     });
-    createAgentGroup({
+    createAgent({
       id: 'ag-researcher',
       name: 'Researcher',
       folder: 'researcher-agent',
@@ -857,11 +857,11 @@ describe('agent-to-agent routing', () => {
     // Wire bidirectional A2A destinations (table created by runMigrations)
     const db = getDb();
     db.prepare(
-      `INSERT OR IGNORE INTO agent_destinations (agent_group_id, local_name, target_type, target_id, created_at)
+      `INSERT OR IGNORE INTO agent_destinations (agent_id, local_name, target_type, target_id, created_at)
        VALUES ('ag-pa', 'researcher', 'agent', 'ag-researcher', ?)`,
     ).run(now());
     db.prepare(
-      `INSERT OR IGNORE INTO agent_destinations (agent_group_id, local_name, target_type, target_id, created_at)
+      `INSERT OR IGNORE INTO agent_destinations (agent_id, local_name, target_type, target_id, created_at)
        VALUES ('ag-researcher', 'pa', 'agent', 'ag-pa', ?)`,
     ).run(now());
   });
@@ -881,8 +881,8 @@ describe('agent-to-agent routing', () => {
       paSlackSession,
     );
 
-    const { getSessionsByAgentGroup } = await import('../db/sessions.js');
-    const researcherSessions = getSessionsByAgentGroup('ag-researcher');
+    const { getSessionsByAgent } = await import('../db/sessions.js');
+    const researcherSessions = getSessionsByAgent('ag-researcher');
     expect(researcherSessions.length).toBeGreaterThanOrEqual(1);
 
     const rDb = new Database(inboundDbPath('ag-researcher', researcherSessions[0].id));
@@ -925,8 +925,8 @@ describe('agent-to-agent routing', () => {
     );
 
     // Researcher responds back to PA
-    const { getSessionsByAgentGroup } = await import('../db/sessions.js');
-    const researcherSession = getSessionsByAgentGroup('ag-researcher')[0];
+    const { getSessionsByAgent } = await import('../db/sessions.js');
+    const researcherSession = getSessionsByAgent('ag-researcher')[0];
 
     await routeAgentMessage(
       { id: 'out-reply', platform_id: 'ag-pa', content: JSON.stringify({ text: 'found it' }), in_reply_to: null },
@@ -957,8 +957,8 @@ describe('agent-to-agent routing', () => {
       paSession,
     );
 
-    const { getSessionsByAgentGroup } = await import('../db/sessions.js');
-    const researcherSessions = getSessionsByAgentGroup('ag-researcher');
+    const { getSessionsByAgent } = await import('../db/sessions.js');
+    const researcherSessions = getSessionsByAgent('ag-researcher');
     expect(researcherSessions).toHaveLength(1);
 
     writeSessionRouting('ag-researcher', researcherSessions[0].id);
@@ -981,7 +981,7 @@ describe('agent-to-agent routing', () => {
 
 describe('delivery', () => {
   it('should detect undelivered messages in outbound DB', () => {
-    createAgentGroup({
+    createAgent({
       id: 'ag-1',
       name: 'Agent',
       folder: 'agent',

@@ -9,7 +9,7 @@ Schemas live in `src/db/schema.ts` as the `INBOUND_SCHEMA` and `OUTBOUND_SCHEMA`
 ## 1. Session folder layout
 
 ```
-data/sessions/<agent_group_id>/<session_id>/
+data/sessions/<agent_id>/<session_id>/
   inbound.db              ← host writes, container reads (opened read-only)
   outbound.db             ← container writes, host reads (read-only open)
   .heartbeat              ← mtime touched by container (not a DB write)
@@ -17,7 +17,7 @@ data/sessions/<agent_group_id>/<session_id>/
   outbox/<message_id>/    ← attachments the agent produced
 ```
 
-One session = one folder = one pair of DBs. The whole session folder is mounted into the container at `/workspace`. The `agent_group_id` parent directory also holds per-group state (`.claude-shared/`, mounted at `/home/node/.claude`) that is shared across every session of that agent group.
+One session = one folder = one pair of DBs. The whole session folder is mounted into the container at `/workspace`. The `agent_id` parent directory also holds per-agent state (`.claude-shared/`, mounted at `/home/node/.claude`) that is shared across every session of that agent.
 
 Path helpers in `src/session-manager.ts`: `sessionDir()`, `inboundDbPath()`, `outboundDbPath()`, `heartbeatPath()`.
 
@@ -84,7 +84,7 @@ CREATE TABLE destinations (
   type           TEXT NOT NULL,   -- 'channel' | 'agent'
   channel_type   TEXT,            -- for type='channel'
   platform_id    TEXT,            -- for type='channel'
-  agent_group_id TEXT             -- for type='agent'
+  agent_id TEXT             -- for type='agent'
 );
 ```
 

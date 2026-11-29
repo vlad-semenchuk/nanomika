@@ -14,7 +14,7 @@ afterEach(() => {
 function seedDestination(name: string, displayName: string, channelType: string, platformId: string): void {
   getInboundDb()
     .prepare(
-      `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_group_id)
+      `INSERT INTO destinations (name, display_name, type, channel_type, platform_id, agent_id)
        VALUES (?, ?, 'channel', ?, ?, NULL)`,
     )
     .run(name, displayName, channelType, platformId);

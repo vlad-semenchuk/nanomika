@@ -8,12 +8,14 @@ Access layer: `src/db/` plus the module DB helpers under `src/modules/permission
 
 ## 1. Tables
 
-### 1.1 `agent_groups`
+A messaging group is one chat, channel or DM on one platform. Threads live inside it, as `thread_id` on sessions.
 
-Agent workspaces. Each maps 1:1 to a `groups/<folder>/` directory holding the composed `CLAUDE.md`, the per-group `CLAUDE.local.md` memory and the materialized `container.json`. Container config lives in `container_configs` (see §1.11 below); the `container.json` file is materialized at spawn time for the container runner to read. The first agent group (folder `main`) is created by `src/bootstrap.ts` on first start.
+### 1.1 `agents`
+
+Agent workspaces. Each maps 1:1 to a `agents/<folder>/` directory holding the composed `CLAUDE.md`, the per-agent `CLAUDE.local.md` memory and the materialized `container.json`. Container config lives in `container_configs` (see §1.11 below); the `container.json` file is materialized at spawn time for the container runner to read. The first agent (folder `main`) is created by `src/bootstrap.ts` on first start.
 
 ```sql
-CREATE TABLE agent_groups (
+CREATE TABLE agents (
   id               TEXT PRIMARY KEY,
   name             TEXT NOT NULL,
   folder           TEXT NOT NULL UNIQUE,
@@ -22,7 +24,7 @@ CREATE TABLE agent_groups (
 ```
 
 - **Readers:** `src/session-manager.ts`, `src/delivery.ts`, `src/router.ts`
-- **Writers:** `src/db/agent-groups.ts` (called from `src/bootstrap.ts`, the `create_agent` action in `src/modules/agent-to-agent/create-agent.ts`), `ncl groups`
+- **Writers:** `src/db/agents.ts` (called from `src/bootstrap.ts`, the `create_agent` action in `src/modules/agent-to-agent/create-agent.ts`), `ncl agents`
 
 ### 1.2 `messaging_groups`
 
@@ -47,13 +49,13 @@ CREATE TABLE messaging_groups (
 
 ### 1.3 `messaging_group_agents`
 
-Wiring: which agent group handles which messaging group. Many-to-many — the same channel can route to multiple agents (see [isolation-model.md](isolation-model.md)).
+Wiring: which agent handles which messaging group. Many-to-many — the same channel can route to multiple agents (see [isolation-model.md](isolation-model.md)).
 
 ```sql
 CREATE TABLE messaging_group_agents (
   id                     TEXT PRIMARY KEY,
   messaging_group_id     TEXT NOT NULL REFERENCES messaging_groups(id),
-  agent_group_id         TEXT NOT NULL REFERENCES agent_groups(id),
+  agent_id         TEXT NOT NULL REFERENCES agents(id),
   session_mode           TEXT DEFAULT 'shared',
   priority               INTEGER DEFAULT 0,
   created_at             TEXT NOT NULL,
@@ -61,13 +63,13 @@ CREATE TABLE messaging_group_agents (
   engage_pattern         TEXT,   -- regex; required when engage_mode='pattern'; '.' = every message
   sender_scope           TEXT,   -- 'all' | 'known'
   ignored_message_policy TEXT,   -- 'drop' | 'accumulate'
-  UNIQUE(messaging_group_id, agent_group_id)
+  UNIQUE(messaging_group_id, agent_id)
 );
 ```
 
 The four `engage_*` / `sender_scope` / `ignored_message_policy` columns have no SQL defaults. Callers always supply values: `ncl wirings create` defaults to `mention` / `all` / `drop`, and `src/bootstrap.ts` wires the CLI chat with `engage_mode = 'pattern'`, `engage_pattern = '.'`.
 
-- `session_mode`: `shared` (one session per channel), `per-thread` (one per thread), `agent-shared` (one per agent group across all channels). A threaded adapter in a group chat forces per-thread sessions regardless (except `agent-shared`).
+- `session_mode`: `shared` (one session per channel), `per-thread` (one per thread), `agent-shared` (one per agent across all channels). A threaded adapter in a group chat forces per-thread sessions regardless (except `agent-shared`).
 - `priority`: wirings for a messaging group are read in `priority DESC` order.
 - **Side effect:** `createMessagingGroupAgent()` in `src/db/messaging-groups.ts` also inserts the matching `agent_destinations` row (see §1.8). The generic `ncl wirings create` inserts only the wiring row; add a destination with `ncl destinations add` if the agent must send to that chat when it is not the session's origin chat.
 
@@ -88,52 +90,52 @@ CREATE TABLE users (
 
 ### 1.5 `user_roles`
 
-Permissions. **Privilege is user-level, never agent-group-level.**
+Permissions. **Privilege is user-level, never agent-level.**
 
 ```sql
 CREATE TABLE user_roles (
   user_id        TEXT NOT NULL REFERENCES users(id),
   role           TEXT NOT NULL,
-  agent_group_id TEXT REFERENCES agent_groups(id),
+  agent_id TEXT REFERENCES agents(id),
   granted_by     TEXT REFERENCES users(id),
   granted_at     TEXT NOT NULL,
-  PRIMARY KEY (user_id, role, agent_group_id)
+  PRIMARY KEY (user_id, role, agent_id)
 );
-CREATE INDEX idx_user_roles_scope ON user_roles(agent_group_id, role);
+CREATE INDEX idx_user_roles_scope ON user_roles(agent_id, role);
 ```
 
 Invariants:
 
-- `role = 'owner'` → must be global (`agent_group_id IS NULL`). Enforced in `grantRole()`. `src/bootstrap.ts` grants `cli:local` the global owner role on first start.
-- `role = 'admin'` → global (NULL) or scoped to one agent group.
-- Admin @ A implies membership in A — no `agent_group_members` row required.
+- `role = 'owner'` → must be global (`agent_id IS NULL`). Enforced in `grantRole()`. `src/bootstrap.ts` grants `cli:local` the global owner role on first start.
+- `role = 'admin'` → global (NULL) or scoped to one agent.
+- Admin @ A implies membership in A — no `agent_members` row required.
 
 Access layer: `src/modules/permissions/db/user-roles.ts`, `src/modules/permissions/access.ts`.
 
-### 1.6 `agent_group_members`
+### 1.6 `agent_members`
 
 Explicit membership for non-privileged users. Owner and admins don't need rows here — they're implicit members.
 
 ```sql
-CREATE TABLE agent_group_members (
+CREATE TABLE agent_members (
   user_id        TEXT NOT NULL REFERENCES users(id),
-  agent_group_id TEXT NOT NULL REFERENCES agent_groups(id),
+  agent_id TEXT NOT NULL REFERENCES agents(id),
   added_by       TEXT REFERENCES users(id),
   added_at       TEXT NOT NULL,
-  PRIMARY KEY (user_id, agent_group_id)
+  PRIMARY KEY (user_id, agent_id)
 );
 ```
 
-Access layer: `src/modules/permissions/db/agent-group-members.ts`, `ncl members`.
+Access layer: `src/modules/permissions/db/agent-members.ts`, `ncl members`.
 
 ### 1.7 `sessions`
 
-Session registry. One row per (agent group, messaging group, thread) tuple subject to `session_mode`. Stores lifecycle metadata only — no messages.
+Session registry. One row per (agent, messaging group, thread) tuple subject to `session_mode`. Stores lifecycle metadata only — no messages.
 
 ```sql
 CREATE TABLE sessions (
   id                 TEXT PRIMARY KEY,
-  agent_group_id     TEXT NOT NULL REFERENCES agent_groups(id),
+  agent_id     TEXT NOT NULL REFERENCES agents(id),
   messaging_group_id TEXT REFERENCES messaging_groups(id),
   thread_id          TEXT,
   status             TEXT DEFAULT 'active',
@@ -141,7 +143,7 @@ CREATE TABLE sessions (
   last_active        TEXT,
   created_at         TEXT NOT NULL
 );
-CREATE INDEX idx_sessions_agent_group ON sessions(agent_group_id);
+CREATE INDEX idx_sessions_agent ON sessions(agent_id);
 CREATE INDEX idx_sessions_lookup     ON sessions(messaging_group_id, thread_id);
 ```
 
@@ -154,12 +156,12 @@ Permission ACL _and_ name-resolution map for outbound sending. An agent asking t
 
 ```sql
 CREATE TABLE agent_destinations (
-  agent_group_id TEXT NOT NULL REFERENCES agent_groups(id),
+  agent_id TEXT NOT NULL REFERENCES agents(id),
   local_name     TEXT NOT NULL,
   target_type    TEXT NOT NULL,   -- 'channel' | 'agent'
-  target_id      TEXT NOT NULL,   -- messaging_group_id | agent_group_id
+  target_id      TEXT NOT NULL,   -- messaging_group_id | agent_id
   created_at     TEXT NOT NULL,
-  PRIMARY KEY (agent_group_id, local_name)
+  PRIMARY KEY (agent_id, local_name)
 );
 CREATE INDEX idx_agent_dest_target ON agent_destinations(target_type, target_id);
 ```
@@ -180,7 +182,7 @@ CREATE TABLE unregistered_senders (
   sender_name        TEXT,
   reason             TEXT NOT NULL,
   messaging_group_id TEXT,
-  agent_group_id     TEXT,
+  agent_id     TEXT,
   message_count      INTEGER NOT NULL DEFAULT 1,
   first_seen         TEXT NOT NULL,
   last_seen          TEXT NOT NULL,
@@ -206,11 +208,11 @@ CREATE UNIQUE INDEX idx_schema_version_name ON schema_version(name);
 
 ### 1.11 `container_configs`
 
-Per-agent-group container runtime config. Source of truth for model, packages, MCP servers, mounts, etc. Materialized to `groups/<folder>/container.json` at spawn time by `materializeContainerJson()` in `src/container-config.ts`.
+Per-agent container runtime config. Source of truth for model, packages, MCP servers, mounts, etc. Materialized to `agents/<folder>/container.json` at spawn time by `materializeContainerJson()` in `src/container-config.ts`.
 
 ```sql
 CREATE TABLE container_configs (
-  agent_group_id         TEXT PRIMARY KEY REFERENCES agent_groups(id) ON DELETE CASCADE,
+  agent_id         TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
   model                  TEXT,
   effort                 TEXT,
   image_tag              TEXT,
@@ -226,7 +228,7 @@ CREATE TABLE container_configs (
 ```
 
 - **Readers:** `src/container-config.ts`, `src/container-runner.ts`, `src/claude-md-compose.ts`
-- **Writers:** `src/db/container-configs.ts` (called from `src/group-init.ts`, `src/container-runner.ts`, and `ncl groups config ...` in `src/cli/resources/groups.ts`)
+- **Writers:** `src/db/container-configs.ts` (called from `src/agent-init.ts`, `src/container-runner.ts`, and `ncl agents config ...` in `src/cli/resources/agents.ts`)
 
 ---
 

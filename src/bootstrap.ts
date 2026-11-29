@@ -2,20 +2,20 @@
  * First-start bootstrap.
  *
  * On a fresh clone the central DB is empty, so there is nothing to talk to.
- * When no agent group exists yet, this creates the minimum needed for
+ * When no agent exists yet, this creates the minimum needed for
  * `pnpm run chat` to work:
  *
  *   - the `cli:local` user, granted the global owner role if no owner exists
- *   - one agent group (name from ASSISTANT_NAME, folder `main`) and its
- *     group folder with starting instructions in CLAUDE.local.md
+ *   - one agent (name from ASSISTANT_NAME, folder `main`) and its
+ *     agent folder with starting instructions in CLAUDE.local.md
  *   - the `cli/local` messaging group
  *   - the wiring between them (every message engages, one shared session)
  *
- * Idempotent: does nothing when any agent group already exists. Add more
+ * Idempotent: does nothing when any agent already exists. Add more
  * agents and channels afterwards with `ncl`.
  */
 import { ASSISTANT_NAME } from './config.js';
-import { createAgentGroup, getAgentGroupByFolder, getAllAgentGroups } from './db/agent-groups.js';
+import { createAgent, getAgentByFolder, getAllAgents } from './db/agents.js';
 import { getDb } from './db/connection.js';
 import {
   createMessagingGroup,
@@ -23,7 +23,7 @@ import {
   getMessagingGroupAgentByPair,
   getMessagingGroupByPlatform,
 } from './db/messaging-groups.js';
-import { initGroupFilesystem } from './group-init.js';
+import { initAgentFilesystem } from './agent-init.js';
 import { log } from './log.js';
 import { grantRole, hasAnyOwner } from './modules/permissions/db/user-roles.js';
 import { upsertUser } from './modules/permissions/db/users.js';
@@ -48,11 +48,11 @@ function starterInstructions(name: string): string {
 
 /**
  * Create the first agent and wire it to the local CLI channel if the DB has
- * no agent groups. Returns true when it created something.
+ * no agents. Returns true when it created something.
  */
 export function bootstrapFirstAgent(agentName: string = ASSISTANT_NAME): boolean {
-  if (getAllAgentGroups().length > 0) return false;
-  // One transaction: if creating the group folder fails, no half-made agent
+  if (getAllAgents().length > 0) return false;
+  // One transaction: if creating the agent folder fails, no half-made agent
   // is left behind to stop the next start from finishing the setup.
   return getDb().transaction(() => createFirstAgent(agentName))();
 }
@@ -62,17 +62,17 @@ function createFirstAgent(agentName: string): boolean {
 
   upsertUser({ id: CLI_USER_ID, kind: CLI_CHANNEL, display_name: 'Local user', created_at: now });
   if (!hasAnyOwner()) {
-    grantRole({ user_id: CLI_USER_ID, role: 'owner', agent_group_id: null, granted_by: null, granted_at: now });
+    grantRole({ user_id: CLI_USER_ID, role: 'owner', agent_id: null, granted_by: null, granted_at: now });
   }
 
-  createAgentGroup({
+  createAgent({
     id: generateId('ag'),
     name: agentName,
     folder: DEFAULT_FOLDER,
     created_at: now,
   });
-  const ag = getAgentGroupByFolder(DEFAULT_FOLDER)!;
-  initGroupFilesystem(ag, { instructions: starterInstructions(agentName) });
+  const ag = getAgentByFolder(DEFAULT_FOLDER)!;
+  initAgentFilesystem(ag, { instructions: starterInstructions(agentName) });
 
   let mg: MessagingGroup | undefined = getMessagingGroupByPlatform(CLI_CHANNEL, CLI_PLATFORM_ID);
   if (!mg) {
@@ -92,7 +92,7 @@ function createFirstAgent(agentName: string): boolean {
     createMessagingGroupAgent({
       id: generateId('mga'),
       messaging_group_id: mg.id,
-      agent_group_id: ag.id,
+      agent_id: ag.id,
       engage_mode: 'pattern',
       engage_pattern: '.',
       sender_scope: 'all',
@@ -105,8 +105,8 @@ function createFirstAgent(agentName: string): boolean {
 
   log.info('First start: created agent and wired it to the local CLI', {
     agent: agentName,
-    agentGroupId: ag.id,
-    folder: `groups/${DEFAULT_FOLDER}`,
+    agentId: ag.id,
+    folder: `agents/${DEFAULT_FOLDER}`,
     owner: CLI_USER_ID,
   });
   return true;
