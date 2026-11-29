@@ -143,7 +143,7 @@ pnpm run build:image     # Build the agent container image (container/build.sh)
 pnpm run typecheck
 pnpm run lint
 pnpm test                # Host tests (vitest)
-pnpm run chat <message>  # Talk to the running host
+pnpm run chat <message>  # Talk to the running host (no args: interactive chat)
 pnpm run ncl <args>      # Admin CLI against the running host
 
 # Agent-runner (Bun — separate package tree under container/agent-runner/)

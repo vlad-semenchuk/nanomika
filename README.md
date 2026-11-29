@@ -51,10 +51,10 @@ Later starts change nothing. If something is missing, the host stops before doin
 
 ```bash
 pnpm run chat <message>     # send a message, print the reply
-pnpm run chat               # print what arrived while no chat was open
+pnpm run chat               # interactive chat (piped: print what arrived while no chat was open)
 ```
 
-`pnpm run chat` exits two seconds after the reply. Anything the agent sends later (a scheduled task's output, a slow follow-up) is kept by the host and printed as `[earlier]` the next time you run `pnpm run chat`. This backlog is in memory, so it does not survive a host restart.
+`pnpm run chat <message>` exits two seconds after the reply. With no arguments in a terminal it opens an interactive chat (Ctrl-D or `/exit` to quit). Anything the agent sends later (a scheduled task's output, a slow follow-up) is kept by the host and printed as `[earlier]` the next time you run `pnpm run chat`. This backlog is in memory, so it does not survive a host restart.
 
 To change how the agent behaves, edit `groups/main/CLAUDE.local.md`. It is loaded into every session of that agent.
 
