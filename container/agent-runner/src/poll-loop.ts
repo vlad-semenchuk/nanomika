@@ -7,13 +7,13 @@ import { clearCurrentInReplyTo, setCurrentInReplyTo } from './current-batch.js';
 import {
   formatMessages,
   extractRouting,
-  categorizeMessage,
-  isClearCommand,
-  isRunnerCommand,
   stripInternalTags,
   type RoutingContext,
 } from './formatter.js';
 import type { AgentProvider, AgentQuery, ProviderEvent } from './providers/types.js';
+
+/** Inbound row kind written by `ncl sessions reset`. */
+const RESET_KIND = 'reset';
 
 const POLL_INTERVAL_MS = 1000;
 const ACTIVE_POLL_INTERVAL_MS = 500;
@@ -98,7 +98,7 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
   let pollCount = 0;
   let isFirstPoll = true;
   while (true) {
-    const messages = getPendingMessages(isFirstPoll);
+    let messages = getPendingMessages(isFirstPoll);
     isFirstPoll = false;
     pollCount++;
 
@@ -110,6 +110,26 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     if (messages.length === 0) {
       await sleep(POLL_INTERVAL_MS);
       continue;
+    }
+
+    // Session reset rows are handled in seq order. Rows before the first
+    // reset run first with the old continuation; the reset then sits at the
+    // head of the next batch. A head with no trigger row can't run on its
+    // own, so the reset is applied now and that context rides along later.
+    const resetIdx = messages.findIndex((m) => m.kind === RESET_KIND);
+    if (resetIdx >= 0) {
+      const head = messages.slice(0, resetIdx);
+      if (head.some((m) => m.trigger === 1)) {
+        messages = head;
+      } else {
+        log('Resetting session (dropping continuation)');
+        continuation = undefined;
+        clearContinuation();
+        const resetIds = [messages[resetIdx].id];
+        markProcessing(resetIds);
+        markCompleted(resetIds);
+        continue;
+      }
     }
 
     // Accumulate gate: if the batch contains only trigger=0 rows
@@ -130,49 +150,13 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
 
     const routing = extractRouting(messages);
 
-    // Command handling: the host router gates filtered and unauthorized
-    // admin commands before they reach the container. The only command
-    // the runner handles directly is /clear (session reset).
-    const normalMessages: MessageInRow[] = [];
-    const commandIds: string[] = [];
-
-    for (const msg of messages) {
-      if (msg.kind === 'chat' && isClearCommand(msg)) {
-        log('Clearing session (resetting continuation)');
-        continuation = undefined;
-        clearContinuation();
-        writeMessageOut({
-          id: generateId(),
-          kind: 'chat',
-          platform_id: routing.platformId,
-          channel_type: routing.channelType,
-          thread_id: routing.threadId,
-          content: JSON.stringify({ text: 'Session cleared.' }),
-        });
-        commandIds.push(msg.id);
-        continue;
-      }
-      normalMessages.push(msg);
-    }
-
-    if (commandIds.length > 0) {
-      markCompleted(commandIds);
-    }
-
-    if (normalMessages.length === 0) {
-      const remainingIds = ids.filter((id) => !commandIds.includes(id));
-      if (remainingIds.length > 0) markCompleted(remainingIds);
-      log(`All ${messages.length} message(s) were commands, skipping query`);
-      continue;
-    }
-
     // Pre-task scripts: for any task rows with a `script`, run it before the
     // provider call. Scripts returning wakeAgent=false (or erroring) gate
     // their own task row only — surviving messages still go to the agent.
-    let keep: MessageInRow[] = normalMessages;
+    let keep: MessageInRow[] = messages;
     let skipped: string[] = [];
     const { applyPreTaskScripts } = await import('./scheduling/task-script.js');
-    const preTask = await applyPreTaskScripts(normalMessages);
+    const preTask = await applyPreTaskScripts(messages);
     keep = preTask.keep;
     skipped = preTask.skipped;
     if (skipped.length > 0) {
@@ -181,13 +165,12 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     }
 
     if (keep.length === 0) {
-      log(`All ${normalMessages.length} non-command message(s) gated by script, skipping query`);
+      log(`All ${messages.length} message(s) gated by script, skipping query`);
       continue;
     }
 
-    // Format messages: passthrough commands get raw text (only if the
-    // provider handles slash commands natively, as Claude does), others get XML.
-    const prompt = formatMessagesWithCommands(keep, config.provider.supportsNativeSlashCommands);
+    // Every message is wrapped, so a leading '/' in chat text never starts the prompt.
+    const prompt = formatMessages(keep);
 
     log(`Processing ${keep.length} message(s), kinds: ${[...new Set(keep.map((m) => m.kind))].join(',')}`);
 
@@ -200,7 +183,7 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
 
     // Process the query while concurrently polling for new messages
     const skippedSet = new Set(skipped);
-    const processingIds = ids.filter((id) => !commandIds.includes(id) && !skippedSet.has(id));
+    const processingIds = ids.filter((id) => !skippedSet.has(id));
     // Publish the batch's in_reply_to so MCP tools (send_message, send_file)
     // can stamp it on outbound rows — needed for a2a return-path routing.
     setCurrentInReplyTo(routing.inReplyTo);
@@ -243,40 +226,6 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
   }
 }
 
-/**
- * Format messages, handling passthrough commands differently.
- * When the provider handles slash commands natively (Claude Code),
- * passthrough commands are sent raw (no XML wrapping) so the SDK can
- * dispatch them. Otherwise they fall through to standard XML formatting.
- */
-function formatMessagesWithCommands(messages: MessageInRow[], nativeSlashCommands: boolean): string {
-  const parts: string[] = [];
-  const normalBatch: MessageInRow[] = [];
-
-  for (const msg of messages) {
-    if (nativeSlashCommands && msg.kind === 'chat') {
-      const cmdInfo = categorizeMessage(msg);
-      if (cmdInfo.category === 'passthrough' || cmdInfo.category === 'admin') {
-        // Flush normal batch first
-        if (normalBatch.length > 0) {
-          parts.push(formatMessages(normalBatch));
-          normalBatch.length = 0;
-        }
-        // Pass raw command text (no XML wrapping) — SDK handles it natively
-        parts.push(cmdInfo.text);
-        continue;
-      }
-    }
-    normalBatch.push(msg);
-  }
-
-  if (normalBatch.length > 0) {
-    parts.push(formatMessages(normalBatch));
-  }
-
-  return parts.join('\n\n');
-}
-
 interface QueryResult {
   continuation?: string;
 }
@@ -300,26 +249,22 @@ async function processQuery(
   // claim age (see src/host-sweep.ts); if something is truly stuck, the host
   // will kill the container and messages get reset to pending.
   let pollInFlight = false;
-  let endedForCommand = false;
+  let endedForReset = false;
   let corruptionStreak = 0;
   const pollHandle = setInterval(() => {
-    if (done || pollInFlight || endedForCommand) return;
+    if (done || pollInFlight || endedForReset) return;
     pollInFlight = true;
 
     void (async () => {
       try {
         const pending = getPendingMessages();
 
-        // Slash commands need a fresh query: /clear resets the SDK's
-        // resume id (fixed at sdkQuery() time); admin/passthrough commands
-        // (/compact, /cost, …) only dispatch when they're the first input
-        // of a query — pushed mid-stream they arrive as plain text and
-        // the SDK never runs them. End the stream and leave the rows
-        // pending; the outer loop handles them on next iteration via the
-        // canonical command path + formatMessagesWithCommands.
-        if (pending.some((m) => isRunnerCommand(m))) {
-          log('Pending slash command — ending stream so outer loop can process');
-          endedForCommand = true;
+        // A reset row needs the outer loop: the continuation is fixed when
+        // the query opens. End the stream and leave the rows pending; the
+        // outer loop handles them in seq order on its next iteration.
+        if (pending.some((m) => m.kind === RESET_KIND)) {
+          log('Pending session reset — ending stream so outer loop can process');
+          endedForReset = true;
           query.end();
           return;
         }

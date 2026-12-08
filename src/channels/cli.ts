@@ -4,8 +4,7 @@
  * Always-on, zero-credentials channel that ships with main. The daemon
  * listens on `data/cli.sock`; the `scripts/chat.ts` client connects, writes
  * a JSON line per message, reads JSON lines back. The channel plumbs into
- * the normal router/delivery path like any other adapter — `/clear` and
- * other session-level commands work identically.
+ * the normal router/delivery path like any other adapter.
  *
  * Wire format: one JSON object per line.
  *

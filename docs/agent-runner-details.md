@@ -18,9 +18,6 @@ From `providers/types.ts`:
 
 ```typescript
 interface AgentProvider {
-  /** True if the SDK handles slash commands natively and wants them as raw text. */
-  readonly supportsNativeSlashCommands: boolean;
-
   /** Start a new query. Returns a handle for streaming input and output. */
   query(input: QueryInput): AgentQuery;
 
@@ -174,7 +171,7 @@ Everything below is handled by the agent-runner, not the provider.
 │                                              │
 │  3. Otherwise:                               │
 │     a. markProcessing (processing_ack)       │
-│     b. Handle /clear                         │
+│     b. Apply `reset` rows                    │
 │     c. Run pre-task scripts                  │
 │     d. Format messages                       │
 │     e. provider.query(prompt)                │
@@ -191,7 +188,7 @@ Everything below is handled by the agent-runner, not the provider.
 └──────────────────────────────────────────────┘
 ```
 
-**Concurrent polling during active query:** While the provider is running a query, the agent-runner keeps polling messages_in every 500ms. New pending messages (after their pre-task scripts) are formatted and pushed into the active query via `query.push()`. The stream is not closed on silence; liveness is decided host-side via the heartbeat file and processing-claim age (`src/host-sweep.ts`). If a pending message is a slash command (`isRunnerCommand`), the runner ends the stream instead so the outer loop can handle the command as the first input of a fresh query.
+**Concurrent polling during active query:** While the provider is running a query, the agent-runner keeps polling messages_in every 500ms. New pending messages (after their pre-task scripts) are formatted and pushed into the active query via `query.push()`. The stream is not closed on silence; liveness is decided host-side via the heartbeat file and processing-claim age (`src/host-sweep.ts`). If a pending row has kind `reset`, the runner ends the stream instead and leaves the row pending, so the outer loop can apply it.
 
 **Idle behavior:** When no messages are pending and no query is active, the agent-runner sleeps 1s and re-polls. The container stays warm until the host stops it.
 
@@ -238,7 +235,7 @@ Every prompt starts with a timezone header:
 
 **Batch formatting:** Multiple pending messages are combined into one prompt: the header, then all chat messages (one `<message>` per line, no outer wrapper), then tasks, webhooks and system blocks separated by blank lines.
 
-**Command detection:** `categorizeMessage()` classifies messages starting with `/`. `/clear` is handled by the runner itself: it clears the stored continuation and replies "Session cleared." With `supportsNativeSlashCommands` (true for Claude), other admin commands (`/compact`, `/context`, `/cost`, `/files`) and unknown commands are passed raw to the SDK instead of XML-wrapped. Filtering and admin-permission gating happen on the host (`src/command-gate.ts`) before messages reach the container.
+**Session reset:** `ncl sessions reset` writes a `reset` row (`trigger = 0`) to `inbound.db`. The poll loop handles it in `seq` order: rows before it run first, then it clears the stored continuation and marks the row `completed`. It sends no reply. A stopped container is not woken for it; the row is applied at the next start, before later messages. Chat messages are never treated as commands: all are XML-wrapped by `formatMessages()`.
 
 ### Output and Routing
 
@@ -375,7 +372,7 @@ The continuation (Claude session ID) is stored in the `session_state` table of `
 
 - On startup, `getContinuation()` loads it, then `maybeRotateContinuation()` may drop it.
 - On each `init` event it is saved immediately, so a mid-turn crash still resumes on the next wake.
-- `/clear` and an invalid-session error clear it.
+- A `reset` row and an invalid-session error clear it.
 
 Because `outbound.db` lives in the session folder on the host, the continuation survives container restarts.
 

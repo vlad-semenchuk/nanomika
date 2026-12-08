@@ -20,7 +20,6 @@
 import fs from 'fs';
 import path from 'path';
 
-import { gateCommand } from '../command-gate.js';
 import { getAgent } from '../db/agents.js';
 import { getInboundSourceSessionId, getMostRecentPeerSourceSessionId } from '../db/session/inbound.js';
 import { getSession } from '../db/sessions.js';
@@ -172,13 +171,6 @@ export async function routeAgentMessage(msg: RoutableAgentMessage, session: Sess
   // agent can actually see and re-send them. Without this, agent-to-agent
   // file attachments look like they arrive but the target has no way to
   // read the bytes — they live in a session dir it doesn't mount.
-  // Slash commands from another agent get the same gate as channel messages.
-  // An agent is never an owner or admin, so admin commands are refused.
-  if (session.agent_id !== targetAgentId && gateCommand(msg.content, null, targetAgentId).action !== 'pass') {
-    log.warn('Agent message dropped by command gate', { from: session.agent_id, to: targetAgentId });
-    return;
-  }
-
   const forwardedContent = forwardFileAttachments(msg, a2aMsgId, session, targetAgentId, targetSession.id);
 
   writeSessionMessage(targetAgentId, targetSession.id, {

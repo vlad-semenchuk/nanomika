@@ -6,8 +6,6 @@ import type { AgentProvider, AgentQuery, ProviderEvent, ProviderOptions, QueryIn
  * Supports push() — queued messages produce additional results.
  */
 export class MockProvider implements AgentProvider {
-  readonly supportsNativeSlashCommands = false;
-
   private responseFactory: (prompt: string) => string;
 
   constructor(_options: ProviderOptions = {}, responseFactory?: (prompt: string) => string) {

@@ -100,7 +100,7 @@ These rules are enforced by convention in `src/session/manager.ts`, `src/db/sess
 | `messaging_groups`       | central  | `src/db/messaging-groups.ts` (`src/bootstrap.ts`, router auto-create), `ncl messaging-groups`                             | router, delivery, session resolver                         |
 | `messaging_group_agents` | central  | `src/db/messaging-groups.ts` (`src/bootstrap.ts`, `src/permissions/`), `ncl wirings`                              | router                                                     |
 | `users`                  | central  | `src/db/users.ts` (`src/bootstrap.ts`, sender resolution), `ncl users`                                | permission checks                                          |
-| `user_roles`             | central  | `src/db/permissions.ts` (`src/bootstrap.ts`), `ncl roles`                                              | `src/permissions/access.ts`, `src/command-gate.ts` |
+| `user_roles`             | central  | `src/db/permissions.ts` (`src/bootstrap.ts`), `ncl roles`                                              | `src/permissions/access.ts` |
 | `agent_members`    | central  | `src/db/permissions.ts`, `ncl members`                                                        | membership checks                                          |
 | `sessions`               | central  | `src/db/sessions.ts`, `src/session/manager.ts`                                                                            | delivery, sweep, container runner                          |
 | `agent_destinations`     | central  | `src/db/agent-destinations.ts` (`createMessagingGroupAgent()`, `create_agent`), `ncl destinations` | `writeDestinations()`, delivery ACL                        |

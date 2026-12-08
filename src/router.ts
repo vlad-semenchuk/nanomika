@@ -14,7 +14,6 @@
  * for policy refusals.
  */
 import { getChannelAdapter } from './channels/registry.js';
-import { gateCommand } from './command-gate.js';
 import { getAgent } from './db/agents.js';
 import { recordDroppedMessage } from './db/dropped-messages.js';
 import {
@@ -26,7 +25,7 @@ import { findSessionForAgent } from './db/sessions.js';
 import { checkAccess, checkSenderScope, resolveSender } from './permissions/sender.js';
 import { startTypingRefresh, stopTypingRefresh } from './typing.js';
 import { log } from './log.js';
-import { resolveSession, writeSessionMessage, writeOutboundDirect } from './session/manager.js';
+import { resolveSession, writeSessionMessage } from './session/manager.js';
 import { wakeContainer } from './container/runner.js';
 import { getSession } from './db/sessions.js';
 import type { Agent, MessagingGroup, MessagingGroupAgent } from './types.js';
@@ -265,29 +264,6 @@ async function deliverToAgent(
     platformId: event.platformId,
     threadId: event.threadId,
   };
-
-  // Command gate: classify slash commands before they reach the container.
-  // Filtered commands are dropped silently. Denied admin commands get a
-  // permission-denied response written directly to messages_out.
-  if (event.message.kind === 'chat') {
-    const gate = gateCommand(event.message.content, userId, agent.agent_id);
-    if (gate.action === 'filter') {
-      log.debug('Filtered command dropped by gate', { agentId: agent.agent_id });
-      return;
-    }
-    if (gate.action === 'deny') {
-      writeOutboundDirect(session.agent_id, session.id, {
-        id: `deny-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        kind: 'chat',
-        platformId: deliveryAddr.platformId,
-        channelType: deliveryAddr.channelType,
-        threadId: deliveryAddr.threadId,
-        content: JSON.stringify({ text: `Permission denied: ${gate.command} requires admin access.` }),
-      });
-      log.info('Admin command denied by gate', { command: gate.command, userId, agentId: agent.agent_id });
-      return;
-    }
-  }
 
   writeSessionMessage(session.agent_id, session.id, {
     id: messageIdForAgent(event.message.id, agent.agent_id),

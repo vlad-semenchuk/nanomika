@@ -439,38 +439,52 @@ describe('poll loop — stale session recovery', () => {
   });
 });
 
-describe('poll loop — /clear command', () => {
-  it('clears session, writes confirmation, skips query', async () => {
-    // Seed a continuation so we can verify it gets cleared
-    setContinuation('existing-session-id');
-    expect(getContinuation()).toBe('existing-session-id');
+function insertReset(id: string) {
+  getInboundDb()
+    .prepare(
+      `INSERT INTO messages_in (id, kind, timestamp, status, trigger, content)
+       VALUES (?, 'reset', datetime('now'), 'pending', 1, '{}')`,
+    )
+    .run(id);
+}
 
-    // Insert a /clear command
-    getInboundDb()
-      .prepare(
-        `INSERT INTO messages_in (id, kind, timestamp, status, platform_id, channel_type, content)
-         VALUES ('m-clear', 'chat', datetime('now'), 'pending', 'chan-1', 'discord', ?)`,
-      )
-      .run(JSON.stringify({ text: '/clear' }));
+describe('poll loop — session reset', () => {
+  it('clears the continuation, completes the row and sends no reply (cold start)', async () => {
+    setContinuation('existing-session-id');
+    insertReset('r1');
 
     const provider = new MockProvider({}, () => '<message to="discord-test">should not run</message>');
     const controller = new AbortController();
     const loopPromise = runPollLoopWithTimeout(provider, controller.signal, 2000);
 
-    await waitFor(() => getUndeliveredMessages().length > 0, 2000);
+    await waitFor(() => getContinuation() === undefined, 2000);
+    await waitFor(() => getPendingMessages().length === 0, 2000);
     controller.abort();
 
-    const out = getUndeliveredMessages();
-    expect(out).toHaveLength(1);
-    expect(JSON.parse(out[0].content).text).toBe('Session cleared.');
+    expect(getUndeliveredMessages()).toHaveLength(0);
+    await loopPromise.catch(() => {});
+  });
 
-    // Continuation was cleared
-    expect(getContinuation()).toBeUndefined();
+  it('ends an active query and resets before later messages', async () => {
+    insertMessage('m1', { sender: 'Alice', text: 'hello' }, { platformId: 'chan-1', channelType: 'discord' });
+    const prompts: string[] = [];
+    const provider = new MockProvider({}, (prompt) => {
+      prompts.push(prompt);
+      return '<message to="discord-test">ok</message>';
+    });
+    const controller = new AbortController();
+    const loopPromise = runPollLoopWithTimeout(provider, controller.signal, 4000);
 
-    // Command message was completed
-    const pending = getPendingMessages();
-    expect(pending).toHaveLength(0);
+    await waitFor(() => getContinuation() !== undefined, 2000);
+    await waitFor(() => getUndeliveredMessages().length > 0, 2000);
 
+    insertReset('r1');
+    await waitFor(() => getContinuation() === undefined, 3000);
+    await waitFor(() => getPendingMessages().length === 0, 2000);
+    controller.abort();
+
+    expect(prompts).toHaveLength(1);
+    expect(getUndeliveredMessages()).toHaveLength(1);
     await loopPromise.catch(() => {});
   });
 });
@@ -479,7 +493,6 @@ describe('poll loop — /clear command', () => {
  * Provider that throws on every query, simulating API failures.
  */
 class ThrowingProvider {
-  readonly supportsNativeSlashCommands = false;
   private errorMessage: string;
 
   constructor(errorMessage: string) {
@@ -508,8 +521,6 @@ class ThrowingProvider {
  * First emits an init event (setting continuation), then throws.
  */
 class InvalidSessionProvider {
-  readonly supportsNativeSlashCommands = false;
-
   isSessionInvalid(): boolean {
     return true;
   }

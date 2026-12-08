@@ -12,6 +12,7 @@ NanoMika is a small personal Claude agent. This release includes:
 - The two-DB session split: the host writes `inbound.db`, the container writes `outbound.db`, and the two files are the only link between them.
 - A central database (`data/nanomika.db`) for users, roles, agents, messaging groups, wirings and container configs.
 - `ncl`, the admin CLI for managing agents, wirings, users, roles, members, destinations and sessions.
+- Chat messages cannot run slash commands. The command gate is removed; `ncl sessions reset --id <session-id>` replaces `/clear`.
 - Scheduled tasks and recurrence.
 - Agent-to-agent messaging and `create_agent`.
 - A host credential proxy, so containers never hold the real Anthropic credential.

@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 
 import { initTestSessionDb, closeSessionDb, getInboundDb } from './db/connection.js';
 import { getPendingMessages } from './db/messages-in.js';
-import { formatMessages, isClearCommand, stripInternalTags } from './formatter.js';
+import { formatMessages, stripInternalTags } from './formatter.js';
 import type { MessageInRow } from './db/messages-in.js';
 import { TIMEZONE } from './timezone.js';
 
@@ -193,12 +193,18 @@ describe('stripInternalTags', () => {
   });
 });
 
-describe('isClearCommand', () => {
-  const row = (text: string) => ({ kind: 'chat', content: JSON.stringify({ text }) }) as unknown as MessageInRow;
-  it('matches /clear only as a whole command', () => {
-    expect(isClearCommand(row('/clear'))).toBe(true);
-    expect(isClearCommand(row('  /CLEAR now'))).toBe(true);
-    expect(isClearCommand(row('/clearx'))).toBe(false);
-    expect(isClearCommand(row('please /clear'))).toBe(false);
+describe('slash commands in chat', () => {
+  it('formats a /compact chat message as ordinary wrapped text', () => {
+    const row = {
+      id: 'm1',
+      seq: 2,
+      kind: 'chat',
+      timestamp: '2026-01-01T10:00:00Z',
+      content: JSON.stringify({ sender: 'Alice', text: '/compact' }),
+    } as unknown as MessageInRow;
+    const prompt = formatMessages([row]);
+    expect(prompt.startsWith('<context')).toBe(true);
+    expect(prompt).toContain('>/compact</message>');
+    expect(prompt.trimStart().startsWith('/')).toBe(false);
   });
 });

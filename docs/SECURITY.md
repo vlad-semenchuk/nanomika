@@ -90,7 +90,7 @@ A message from a chat that is not wired to any agent is never delivered to an ag
 
 Every dropped message is recorded with a reason: `pnpm run ncl dropped-messages list`.
 
-Slash commands are checked on the host before they reach a container (`src/command-gate.ts`). `/clear`, `/compact`, `/context`, `/cost` and `/files` need an owner or admin. `/help`, `/login`, `/logout`, `/doctor`, `/config` and `/remote-control` are dropped. A slash command one agent sends to another gets the same check, and an agent is never an owner or admin.
+Chat messages cannot run slash commands. Every chat message, including one from another agent, is formatted as ordinary text, so a leading `/` is never the first character of a prompt sent to the SDK. Only the owner, through `ncl` on the host, controls NanoMika. To start a session fresh, the owner runs `ncl sessions reset`.
 
 ## 6. What an agent can change
 

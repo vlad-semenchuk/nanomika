@@ -35,7 +35,7 @@ Every message landing in the session: user chat, scheduled task, recurring task,
 CREATE TABLE messages_in (
   id             TEXT PRIMARY KEY,
   seq            INTEGER UNIQUE,           -- EVEN only (host assigns) — see §3
-  kind           TEXT NOT NULL,
+  kind           TEXT NOT NULL,            -- chat|task|webhook|system|reset
   timestamp      TEXT NOT NULL,
   status         TEXT DEFAULT 'pending',   -- pending|completed|failed|paused
   process_after  TEXT,
@@ -165,7 +165,7 @@ Writer: `container/agent-runner/src/db/messages-in.ts`. Crash recovery: on conta
 
 ### 4.3 `session_state`
 
-Persistent container-owned KV store. Main consumer is the continuation id (key `continuation`, the Claude Agent SDK session ID) — storing it here lets the agent's conversation resume across container restarts. `/clear` removes the continuation.
+Persistent container-owned KV store. Main consumer is the continuation id (key `continuation`, the Claude Agent SDK session ID) — storing it here lets the agent's conversation resume across container restarts. A `reset` row (`ncl sessions reset`) or an invalid-session error removes the continuation.
 
 ```sql
 CREATE TABLE session_state (

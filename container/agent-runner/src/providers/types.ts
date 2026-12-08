@@ -1,11 +1,4 @@
 export interface AgentProvider {
-  /**
-   * True if the provider's underlying SDK handles slash commands natively and
-   * wants them passed through as raw text. When false, the poll-loop formats
-   * slash commands like any other chat message.
-   */
-  readonly supportsNativeSlashCommands: boolean;
-
   /** Start a new query. Returns a handle for streaming input and output. */
   query(input: QueryInput): AgentQuery;
 

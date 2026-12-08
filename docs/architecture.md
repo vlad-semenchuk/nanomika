@@ -654,7 +654,7 @@ All IO goes through the session DBs. No stdin, no stdout markers, no IPC files.
 1. Query `messages_in` for pending rows (`process_after` NULL or past)
 2. If none, or only `trigger = 0` rows, sleep 1s and re-poll
 3. Record the batch as `processing` in `processing_ack`
-4. Handle `/clear` directly; run pre-task scripts for `task` rows
+4. Apply `reset` rows; run pre-task scripts for `task` rows
 5. Format the rest into a single prompt (strip routing fields, format by kind) and start a Claude query
 6. While the query runs, poll every 500ms and push follow-up messages into it
 7. On each result, split the text into `<message to="name">` blocks → write `messages_out` rows; mark the batch `completed`
@@ -690,25 +690,9 @@ See [agent-runner-details.md](agent-runner-details.md) for full MCP tool paramet
 
 ### Commands
 
-Messages starting with `/` are classified on the host by `src/command-gate.ts` before they reach the container:
+Chat messages cannot run slash commands. The host does not inspect message text, and the container formats every chat message as XML-wrapped text. Only the admin CLI controls NanoMika.
 
-**Filtered commands (dropped entirely):**
-
-- `/help`, `/login`, `/logout`, `/doctor`, `/config`, `/remote-control`
-- Silently dropped — no error, no forwarding
-
-**Admin-only commands (require admin sender):**
-
-- `/clear` — clear session context
-- `/compact` — force context compaction
-- `/context`, `/cost`, `/files`
-- If sent by a non-admin user, the command is rejected with a "Permission denied" message written straight to messages_out. Not forwarded to the agent.
-
-**Other slash commands (pass-through to agent):**
-
-- Passed to the container. The Claude provider handles slash commands natively, so they are sent raw, no XML wrapping
-
-Admin verification happens host-side before the message ever reaches the container: `src/command-gate.ts` queries `user_roles` (owner / global admin / scoped-admin-of-this-agent). The container has no notion of admin identity — no env var, no DB query, no per-message check. Inside the container, `/clear` is handled by the agent-runner itself (it resets the stored SDK session); other commands go to the SDK.
+To start a session fresh, the owner runs `ncl sessions reset --id <session-id>`. The host writes an `inbound.db` row with `kind: 'reset'` and `trigger: 0`. The agent-runner clears the stored continuation when it reaches that row, in `seq` order, and sends no reply. The host never writes `outbound.db`.
 
 ### Recurring Tasks
 

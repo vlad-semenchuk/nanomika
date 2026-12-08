@@ -59,7 +59,6 @@ For ad-hoc queries use `pnpm exec tsx scripts/q.ts <db> "<sql>"` rather than the
 | `src/db/session/`                                        | `inbound.ts`, `outbound.ts`, `connection.ts`: SQL on the per-session DBs                                                                 |
 | `src/container/runtime.ts`                               | Docker checks (runtime running, image present), host gateway, orphan cleanup                                                             |
 | `src/credential-proxy.ts`                                | Host HTTP proxy that adds the real Anthropic credential to container requests                                                            |
-| `src/command-gate.ts`                                    | Router-side slash-command gate — checks `user_roles` for admin commands                                                                  |
 | `src/container/agent-init.ts`                            | Per-agent filesystem scaffold, agent folder name validation                                                                              |
 | `src/container/claude-md-compose.ts`                     | Composes the `CLAUDE.md` an agent sees from `container/CLAUDE.md` and the MCP tool fragments                                             |
 | `src/container/config.ts`, `src/db/container-configs.ts` | Per-agent container config: DB rows, materialized to `agents/<folder>/container.json` at spawn                                           |
@@ -105,7 +104,7 @@ ncl help
 | roles            | list, grant, revoke                                                                                                                       | Owner / admin privileges (global or scoped to an agent)         |
 | members          | list, add, remove                                                                                                                         | Unprivileged access gate for an agent                           |
 | destinations     | list, add, remove                                                                                                                         | Where an agent can send messages                                |
-| sessions         | list, get                                                                                                                                 | Sessions (read-only)                                                  |
+| sessions         | list, get, reset                                                                                                                          | Sessions (`reset` drops the stored Claude continuation)               |
 | dropped-messages | list                                                                                                                                      | Messages that were not routed, with the reason (read-only)            |
 
 Flags are the column names in kebab-case (`--agent-id`). Key files: `src/cli/dispatch.ts` (dispatcher), `src/cli/crud.ts` (generic CRUD registration), `src/cli/resources/` (per-resource definitions).

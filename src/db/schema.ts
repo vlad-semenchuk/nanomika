@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS processing_ack (
 
 -- Persistent key/value state owned by the container. Used (among other things)
 -- to store the SDK session ID so the agent's conversation resumes across
--- container restarts. Cleared by /clear.
+-- container restarts. Cleared by a reset row (ncl sessions reset).
 CREATE TABLE IF NOT EXISTS session_state (
   key        TEXT PRIMARY KEY,
   value      TEXT NOT NULL,

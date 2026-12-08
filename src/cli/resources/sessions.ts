@@ -1,3 +1,7 @@
+import { randomUUID } from 'crypto';
+
+import { getSession } from '../../db/sessions.js';
+import { writeSessionMessage } from '../../session/manager.js';
 import { registerResource } from '../crud.js';
 
 registerResource({
@@ -37,4 +41,26 @@ registerResource({
     { name: 'created_at', type: 'string', description: 'Auto-set.', generated: true },
   ],
   operations: { list: true, get: true },
+  customOperations: {
+    reset: {
+      description:
+        'Start a session fresh by dropping its stored Claude continuation. Use --id <session-id>. ' +
+        'Writes a "reset" row to the session inbound.db; the container applies it in message order. ' +
+        'It does not wake a stopped container: the reset runs at its next start, before later messages.',
+      handler: async (args) => {
+        const id = args.id as string;
+        if (!id) throw new Error('--id is required');
+        const session = getSession(id);
+        if (!session) throw new Error(`Session not found: ${id}`);
+        writeSessionMessage(session.agent_id, session.id, {
+          id: `reset-${randomUUID()}`,
+          kind: 'reset',
+          timestamp: new Date().toISOString(),
+          content: '{}',
+          trigger: 0,
+        });
+        return `Session ${session.id} reset queued.`;
+      },
+    },
+  },
 });
