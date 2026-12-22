@@ -16,8 +16,8 @@ importers:
         specifier: 12.11.1
         version: 12.11.1
       cron-parser:
-        specifier: 5.5.0
-        version: 5.5.0
+        specifier: 5.10.1
+        version: 5.10.1
     devDependencies:
       '@eslint/js':
         specifier: ^9.39.5
@@ -615,8 +615,8 @@ packages:
   convert-source-map@2.0.0:
     resolution: {integrity: sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==}
 
-  cron-parser@5.5.0:
-    resolution: {integrity: sha512-oML4lKUXxizYswqmxuOCpgFS8BNUJpIu6k/2HVHyaL8Ynnf3wdf9tkns0yRdJLSIjkJ+b0DXHMZEHGpMwjnPww==}
+  cron-parser@5.10.1:
+    resolution: {integrity: sha512-pKRrRagItwk9rGIStcUyMxFX34x56zoX3KDf9HJ4ttwkXIK1qxK63EvXvEDmlxI9AdPJ+Y7TEKRftRlW5eSS7A==}
     engines: {node: '>=18'}
 
   cross-spawn@7.0.6:
@@ -1766,7 +1766,7 @@ snapshots:
 
   convert-source-map@2.0.0: {}
 
-  cron-parser@5.5.0:
+  cron-parser@5.10.1:
     dependencies:
       luxon: 3.7.2
 
